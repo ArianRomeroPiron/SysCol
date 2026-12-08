@@ -1,0 +1,62 @@
+[
+ {
+  "id": "HU-01",
+  "title": "Registrar mi colmado",
+  "ms": 1500
+ },
+ {
+  "id": "HU-02",
+  "title": "Iniciar y cerrar sesión",
+  "ms": 1010
+ },
+ {
+  "id": "HU-03",
+  "title": "Crear empleados con rol",
+  "ms": 492
+ },
+ {
+  "id": "HU-04",
+  "title": "Registrar categorías y productos",
+  "ms": 548
+ },
+ {
+  "id": "HU-05",
+  "title": "Ajustar existencias con motivo",
+  "ms": 270
+ },
+ {
+  "id": "HU-06",
+  "title": "Registrar clientes con límite de crédito",
+  "ms": 837
+ },
+ {
+  "id": "HU-07",
+  "title": "Vender en efectivo y ver el recibo",
+  "ms": 1274
+ },
+ {
+  "id": "HU-08",
+  "title": "Vender a fiao respetando el límite",
+  "ms": 1956
+ },
+ {
+  "id": "HU-09",
+  "title": "Registrar un abono parcial",
+  "ms": 1020
+ },
+ {
+  "id": "HU-10",
+  "title": "Consultar el historial de ventas",
+  "ms": 229
+ },
+ {
+  "id": "HU-11",
+  "title": "Ver el reporte del período",
+  "ms": 140
+ },
+ {
+  "id": "HU-12",
+  "title": "Usar el sistema desde el celular",
+  "ms": 175
+ }
+]

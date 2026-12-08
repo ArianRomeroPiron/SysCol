@@ -1,0 +1,55 @@
+﻿Issue Id,Parent Id,Issue Type,Summary,Description,Story Points
+1,,Epic,Acceso y usuarios,,
+2,,Epic,Inventario,,
+3,,Epic,Ventas,,
+4,,Epic,Clientes y fiao,,
+5,,Epic,Reportes,,
+6,,Epic,Experiencia móvil,,
+101,1,Story,HU-01 Como dueño quiero registrar mi colmado para empezar a usar el sistema.,"Criterios de aceptación: Se crea la cuenta con rol dueño. La contraseña exige 12 caracteres o más. Un correo repetido se rechaza.
+Sprint 1",3
+102,101,Sub-task,Crear tablas de colmado y usuario,,
+103,101,Sub-task,Programar el registro y su formulario,,
+104,1,Story,HU-02 Como usuario quiero iniciar y cerrar sesión para proteger mis datos.,"Criterios de aceptación: Con datos correctos entro al punto de venta. Con una contraseña incorrecta veo un mensaje de error y no entro.
+Sprint 1",3
+105,104,Sub-task,Programar el inicio de sesión con token,,
+106,104,Sub-task,Mostrar errores y cerrar sesión,,
+107,1,Story,HU-03 Como dueño quiero crear empleados con rol para delegar tareas.,"Criterios de aceptación: Puedo crear cajeros y administradores. Un cajero no ve las funciones del dueño. Un usuario desactivado pierde el acceso.
+Sprint 1",5
+108,107,Sub-task,Definir permisos por rol,,
+109,107,Sub-task,Crear la pantalla Mi equipo,,
+110,2,Story,HU-04 Como dueño quiero registrar categorías y productos para organizar el inventario.,"Criterios de aceptación: El producto queda con categoría, costo y precio de venta y aparece en el inventario.
+Sprint 1",5
+111,110,Sub-task,Crear tablas de categoría y producto,,
+112,110,Sub-task,Crear los formularios de inventario,,
+113,2,Story,HU-05 Como dueño quiero ajustar existencias indicando el motivo para saber por qué cambian.,"Criterios de aceptación: El ajuste actualiza las unidades disponibles y queda registrado con su motivo. El stock nunca queda negativo.
+Sprint 1",3
+114,113,Sub-task,Registrar movimientos de stock,,
+115,113,Sub-task,Impedir existencias negativas,,
+116,4,Story,HU-06 Como colmadero quiero registrar clientes con límite de crédito para controlar el fiao.,"Criterios de aceptación: El cliente queda guardado con nombre, teléfono y límite.
+Sprint 2",3
+117,116,Sub-task,Crear la tabla de clientes,,
+118,116,Sub-task,Crear la pantalla de clientes,,
+119,3,Story,HU-07 Como cajero quiero vender en efectivo y ver el recibo para atender rápido.,"Criterios de aceptación: El sistema calcula el total, descuenta el stock y muestra un recibo.
+Sprint 2",8
+120,119,Sub-task,Programar la venta como una sola transacción,,
+121,119,Sub-task,Crear el carrito y el recibo,,
+122,3,Story,HU-08 Como cajero quiero vender a fiao respetando el límite para no acumular deudas excesivas.,"Criterios de aceptación: Una venta que supera el límite se rechaza. Una venta dentro del límite crea la deuda del cliente.
+Sprint 2",8
+123,122,Sub-task,Validar el límite de crédito,,
+124,122,Sub-task,Generar la deuda al vender,,
+125,4,Story,HU-09 Como colmadero quiero registrar abonos parciales para saber cuánto falta por cobrar.,"Criterios de aceptación: El abono reduce el saldo pendiente. No se acepta un abono mayor que la deuda.
+Sprint 2",5
+126,125,Sub-task,Programar los abonos,,
+127,125,Sub-task,Crear la pantalla Fiao y abonos,,
+128,3,Story,HU-10 Como dueño quiero consultar el historial de ventas para revisar lo vendido.,"Criterios de aceptación: Cada venta aparece con fecha, forma de pago, total y acceso a su recibo.
+Sprint 3",3
+129,128,Sub-task,Consultar ventas paginadas,,
+130,128,Sub-task,Crear la pantalla de historial,,
+131,5,Story,HU-11 Como dueño quiero un reporte por período para tomar decisiones.,"Criterios de aceptación: Muestra total vendido, cantidad de ventas, productos más vendidos y fiao pendiente.
+Sprint 3",5
+132,131,Sub-task,Calcular totales por período,,
+133,131,Sub-task,Crear la pantalla de reportes,,
+134,6,Story,HU-12 Como colmadero quiero usar el sistema desde el celular para vender sin computadora.,"Criterios de aceptación: En una pantalla de 390 px de ancho se puede navegar sin desplazamiento horizontal.
+Sprint 3",5
+135,134,Sub-task,Adaptar el diseño a pantallas pequeñas,,
+136,134,Sub-task,Probar en 390 px,,
