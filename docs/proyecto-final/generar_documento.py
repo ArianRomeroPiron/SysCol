@@ -6,6 +6,7 @@ Requiere: pip install reportlab python-docx   (y las fuentes Calibri de Windows)
 
 import csv
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -94,8 +95,8 @@ def contenido():
     h1("1. Introducción")
     p("Muchos colmados dominicanos todavía anotan en libretas lo que venden, lo que les queda y lo que les deben. "
       "Cuando la libreta se pierde o se escribe mal, el dueño pierde dinero y no puede saber quién le debe. SysCol "
-      "reúne en una aplicación web el inventario, el punto de venta y el control del crédito informal, conocido como fiao.")
-    p("Este documento presenta la planificación del proyecto, su organización con el marco Scrum, el plan de pruebas "
+      "reúne en una aplicación web el **inventario**, el **punto de venta** y el control del crédito informal, conocido como **fiao**.")
+    p("Este documento presenta la planificación del proyecto, su organización con el marco **Scrum**, el **plan de pruebas** "
       "y la evidencia de las pruebas automatizadas. SysCol se usa como sistema modelo y parte de un desarrollo previo "
       "realizado en equipo, opción que el enunciado permite al admitir trabajos de materias anteriores. El historial "
       "del repositorio conserva la autoría de cada aporte.")
@@ -112,19 +113,19 @@ def contenido():
            ["Despliegue", "Docker Compose", "Instalación repetible"],
            ["Control de versiones", "Git y GitHub", "Historial e integración continua"]], [3.5, 5.5, 7.5])
     h2("2.3 Objetivo del proyecto")
-    p("Objetivo general: ofrecer al colmadero una herramienta sencilla para controlar existencias, ventas y deudas de "
+    p("**Objetivo general:** ofrecer al colmadero una herramienta sencilla para controlar existencias, ventas y deudas de "
       "sus clientes, y reemplazar las anotaciones en papel.")
-    p("Objetivos específicos:")
+    p("**Objetivos específicos:**")
     ul("Registrar productos y mantener actualizadas sus existencias.",
        "Registrar ventas en efectivo, tarjeta, transferencia o fiao.",
        "Controlar el límite de crédito y los abonos de cada cliente.",
        "Mostrar reportes de ventas y de dinero pendiente por cobrar.")
     h2("2.4 Alcance del proyecto")
-    p("Dentro del alcance:")
+    p("**Dentro del alcance:**")
     ul("Cuentas de dueño, administrador y cajero, con los datos de cada colmado separados.",
        "Inventario, punto de venta, recibos internos, clientes, fiao, abonos y reportes.",
        "Uso desde navegador en computadora y celular.")
-    p("Fuera del alcance de la primera versión:")
+    p("**Fuera del alcance de la primera versión:**")
     ul("Emisión de facturas electrónicas fiscales; los recibos son comprobantes internos.",
        "Cobro real con tarjeta o confirmación bancaria; solo se registra la forma de pago.",
        "Envío automático de mensajes por WhatsApp (requiere un proveedor de pago).",
@@ -140,7 +141,7 @@ def contenido():
     h2("2.6 Definición del primer Release")
     p("La versión 1.0 permite que un colmado se registre, cree empleados, cargue su inventario, venda al contado o a "
       "fiao, cobre abonos y consulte historial y reportes desde computadora o celular. Incluye las historias HU-01 a HU-12.")
-    p("Requerimientos funcionales:")
+    p("**Requerimientos funcionales:**")
     tabla([["ID", "Requerimiento", "Historia"]] + [
         [f"RF-{i:02d}", texto, hu] for i, (hu, texto) in enumerate([
             ("HU-01", "Registrar un colmado con su cuenta de dueño."),
@@ -156,7 +157,7 @@ def contenido():
             ("HU-11", "Generar reportes por período."),
             ("HU-12", "Operar el sistema desde un celular."),
         ], 1)], [2, 12, 2.5])
-    p("Requerimientos no funcionales:")
+    p("**Requerimientos no funcionales:**")
     tabla([["ID", "Requerimiento", "Historias"],
            ["RNF-01", "Seguridad: contraseñas guardadas con hash y sesiones con token que expira (60 minutos por defecto).", "HU-01, HU-02"],
            ["RNF-02", "Privacidad: un colmado no puede ver los datos de otro.", "HU-01, HU-03"],
@@ -196,7 +197,7 @@ def contenido():
     p(f"Los puntos siguen la serie de Fibonacci y miden esfuerzo relativo, no horas. Total: {puntos} puntos.")
     tabla([["ID", "Historia", "Criterios de aceptación", "Pts", "Sprint"]] + [
         [i, historia, criterios, str(pts), str(s)] for i, _, historia, criterios, pts, s in HISTORIAS],
-        [1.7, 5.5, 6.8, 1.1, 1.4])
+        [1.9, 5.1, 6.3, 1.3, 2.0])
     h2("3.6 Tareas por ejecutar")
     filas = [["Tarea", "Historia", "Descripción"]]
     for hu, tareas in TAREAS.items():
@@ -216,8 +217,8 @@ def contenido():
            ["RNF-05", "Todas", "Trabajo compose de GitHub Actions"],
            ["RNF-06", "Todas", "ruff y pytest en GitHub Actions"]], [3.5, 3.5, 9.5])
     h2("4.2 Criterios de aceptación y rechazo")
-    p("Un caso se aprueba cuando el resultado obtenido coincide con el esperado y no aparecen errores en la página. "
-      "Se rechaza cuando difiere, el sistema se detiene o queda un dato incorrecto.")
+    p("Un caso se **aprueba** cuando el resultado obtenido coincide con el esperado y no aparecen errores en la página. "
+      "Se **rechaza** cuando difiere, el sistema se detiene o queda un dato incorrecto.")
     tabla([["Severidad", "Ejemplo", "Efecto en el Release"],
            ["Crítica", "Pérdida de dinero o datos visibles a otro colmado", "Bloquea la entrega"],
            ["Alta", "No se puede completar una venta", "Bloquea la entrega"],
@@ -259,7 +260,7 @@ def contenido():
            ["Manuales (CM-01 a CM-04)", "Probador (QA)", "Product Owner"],
            ["Integración continua", "GitHub Actions", "Scrum Master"]], [7.5, 4.5, 4.5])
     h2("4.7 Plan de automatización")
-    p("La estrategia sigue la pirámide de pruebas: muchas pruebas rápidas sobre el servidor y pocas en el navegador, "
+    p("La estrategia sigue la **pirámide de pruebas**: muchas pruebas rápidas sobre el servidor y pocas en el navegador, "
       "que recorren los flujos completos que importan al usuario.")
     ul("Servidor: pytest verifica ventas, crédito, abonos, roles, validaciones, concurrencia y migraciones.",
        "Navegador: el archivo historias.cjs tiene un bloque por historia de usuario y guarda una captura de cada una.",
@@ -295,52 +296,86 @@ test_whatsapp.py     reminders_claim_once_and_handle_uncertain  PASSED
     p("El video muestra el incremento del primer Release recorriendo las doce historias. Los enlaces al repositorio, "
       "a Jira, al código de las pruebas y al video se entregan en el campo de texto en línea de la plataforma.")
 
-    h1("6. Conclusiones")
-    p("Dividir SysCol en épicas e historias permitió ordenar el trabajo por valor: primero el acceso y el inventario, "
+    h1("6. Conclusión")
+    p("Entendí que dividir SysCol en **épicas** e **historias** permite ordenar el trabajo por valor: primero el acceso y el inventario, "
       "después las ventas y el fiao, y al final los reportes. Escribir criterios de aceptación concretos facilitó "
       "convertir cada historia en una prueba, como la venta a fiao que debe rechazarse al superar el límite.")
-    p("La automatización confirma en pocos minutos que un cambio no dañó lo que ya funcionaba. Las pruebas de "
+    p("La **automatización** confirma en pocos minutos que un cambio no dañó lo que ya funcionaba. Las pruebas de "
       "concurrencia son especialmente útiles porque ese tipo de error rara vez aparece en una prueba manual. Quedan "
       "pendientes la facturación electrónica, el envío real de recordatorios y una prueba piloto en un colmado.")
 
     h1("7. Bibliografía")
     for ref in [
-        "Cohn, M. (2004). User stories applied: For agile software development. Addison-Wesley.",
-        "Schwaber, K. y Sutherland, J. (2020). La guía de Scrum.",
-        "Angular. (2026). Documentación oficial de Angular.",
-        "FastAPI. (2026). Documentación oficial de FastAPI.",
-        "Microsoft. (2026). Documentación de Playwright.",
-        "PostgreSQL Global Development Group. (2026). Documentación de PostgreSQL.",
-        "pytest. (2026). Documentación oficial de pytest.",
+        "Cohn, M. (2004). *User stories applied: For agile software development*. Addison-Wesley.",
+        "Schwaber, K. y Sutherland, J. (2020). *La guía de Scrum*.",
+        "Angular. (2026). *Documentación oficial de Angular*.",
+        "FastAPI. (2026). *Documentación oficial de FastAPI*.",
+        "Microsoft. (2026). *Documentación de Playwright*.",
+        "PostgreSQL Global Development Group. (2026). *Documentación de PostgreSQL*.",
+        "pytest. (2026). *Documentación oficial de pytest*.",
     ]:
-        p(ref)
+        b.append(("ref", ref))
     return b
 
 
-PORTADA = ["Instituto Tecnológico de Las Américas (ITLA)", "Programación III — Proyecto final", TITULO,
-           f"Nombre: {NOMBRE}", f"Matrícula: {MATRICULA}", "Docente: Kelyn Tejada", f"Fecha: {FECHA}"]
+LOGO = AQUI / "logo-itla.png"
+PORTADA = [
+    ("Nombre", NOMBRE),
+    ("Matrícula", f"{MATRICULA[:4]}-{MATRICULA[4:]}"),
+    ("Carrera", "Tecnología en Software"),
+    ("Periodo académico", "5to Cuatrimestre"),
+    ("Nombre del proyecto", TITULO),
+    ("Nombre del Profesor", "Kelyn Tejada"),
+    ("Fecha de entrega", "08/12/2026"),
+    ("Asignatura", "Programación III"),
+    ("Institución", "Instituto Tecnológico de las Américas (ITLA)"),
+]
+
+
+def marcar(texto):
+    """**negrita** y *cursiva* a las etiquetas que entiende el PDF."""
+    texto = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", texto)
+    return re.sub(r"\*(.+?)\*", r"<i>\1</i>", texto)
+
+
+def runs(parrafo, texto):
+    """Lo mismo para Word."""
+    for trozo in re.split(r"(\*\*.+?\*\*|\*.+?\*)", texto):
+        if trozo:
+            marca = 2 if trozo.startswith("**") else 1 if trozo.startswith("*") else 0
+            run = parrafo.add_run(trozo[marca:len(trozo) - marca])
+            run.bold, run.italic = marca == 2, marca == 1
+    return parrafo
 
 
 def generar_pdf(bloques, destino):
     fuentes = Path("C:/Windows/Fonts")
-    for nombre, archivo in [("Calibri", "calibri"), ("Calibri-Bold", "calibrib"), ("Light", "calibril")]:
+    for nombre, archivo in [("Calibri", "calibri"), ("Calibri-Bold", "calibrib"), ("Light", "calibril"), ("Calibri-Italic", "calibrii"),
+                            ("Calibri-BoldItalic", "calibriz")]:
         pdfmetrics.registerFont(TTFont(nombre, str(fuentes / f"{archivo}.ttf")))
-    normal = ParagraphStyle("p", fontName="Calibri", fontSize=11, leading=13.4, alignment=TA_JUSTIFY, spaceAfter=7)
-    celda = ParagraphStyle("c", parent=normal, fontSize=10, leading=12, alignment=0, spaceAfter=0)
+    pdfmetrics.registerFontFamily("Calibri", normal="Calibri", bold="Calibri-Bold", italic="Calibri-Italic",
+                                  boldItalic="Calibri-BoldItalic")
+    normal = ParagraphStyle("p", fontName="Calibri", fontSize=11, leading=13.4, alignment=TA_JUSTIFY, spaceAfter=7,
+                            bulletFontName="Calibri", bulletFontSize=11)
+    celda = ParagraphStyle("c", parent=normal, fontSize=11, leading=13.4, alignment=0, spaceAfter=0)
     h1 = ParagraphStyle("h1", fontName="Light", fontSize=16, leading=20, spaceBefore=8, spaceAfter=10, keepWithNext=1)
-    h2 = ParagraphStyle("h2", parent=h1, fontSize=13, leading=16, spaceAfter=6)
-    portada = ParagraphStyle("portada", parent=h1, alignment=TA_CENTER, spaceAfter=30)
-    mono = ParagraphStyle("mono", fontName="Courier", fontSize=8, leading=10)
+    h2 = ParagraphStyle("h2", parent=h1, spaceAfter=6)
+    portada = ParagraphStyle("portada", parent=normal, alignment=TA_CENTER, spaceAfter=18)
+    referencia = ParagraphStyle("ref", parent=normal, alignment=0, leftIndent=24, firstLineIndent=-24)
+    mono = ParagraphStyle("mono", parent=normal, alignment=0, spaceAfter=0)
     ancho = letter[0] - 5 * cm
 
     class Doc(BaseDocTemplate):
         def afterFlowable(self, f):
             if isinstance(f, Paragraph) and f.style.name in ("h1", "h2"):
-                self.notify("TOCEntry", (0 if f.style.name == "h1" else 1, f.getPlainText(), self.page))
+                texto = f.getPlainText()
+                self.canv.bookmarkPage(texto)
+                self.canv.addOutlineEntry(texto, texto, 0 if f.style.name == "h1" else 1)
+                self.notify("TOCEntry", (0 if f.style.name == "h1" else 1, texto, self.page, texto))
 
     def numero(canvas, doc):
         if doc.page > 1:
-            canvas.setFont("Calibri", 10)
+            canvas.setFont("Calibri", 11)
             canvas.drawCentredString(letter[0] / 2, 1.4 * cm, str(doc.page))
 
     doc = Doc(str(destino), pagesize=letter, title=TITULO, author=NOMBRE)
@@ -350,24 +385,30 @@ def generar_pdf(bloques, destino):
         ParagraphStyle("t1", fontName="Calibri-Bold", fontSize=11, leading=15),
         ParagraphStyle("t2", fontName="Calibri", fontSize=11, leading=14, leftIndent=18),
     ])
-    flujo = [Spacer(1, 3 * cm)] + [Paragraph(t, portada) for t in PORTADA]
-    flujo += [PageBreak(), Paragraph("Índice", ParagraphStyle("titulo", parent=h1)), indice, PageBreak()]
+    flujo = [Spacer(1, 1.5 * cm), Image(str(LOGO), 7 * cm, 7 * cm * 130 / 225), Spacer(1, 2 * cm)]
+    flujo += [Paragraph(f"<b>{etiqueta}:</b> {valor}", portada) for etiqueta, valor in PORTADA]
+    flujo += [PageBreak(), Paragraph("Índice temático", ParagraphStyle("titulo", parent=h1)), indice, PageBreak()]
     for b in bloques:
         tipo = b[0]
         if tipo in ("h1", "h2"):
+            if tipo == "h1" and not b[1].startswith("1. "):
+                flujo.append(PageBreak())
             flujo.append(Paragraph(b[1], h1 if tipo == "h1" else h2))
         elif tipo == "p":
-            flujo.append(Paragraph(b[1], normal))
+            flujo.append(Paragraph(marcar(b[1]), normal))
+        elif tipo == "ref":
+            flujo.append(Paragraph(marcar(b[1]), referencia))
         elif tipo == "ul":
             flujo += [Paragraph(t, normal, bulletText="•") for t in b[1]]
         elif tipo == "codigo":
-            flujo += [Paragraph(l.replace(" ", "&nbsp;"), mono) for l in b[1]] + [Spacer(1, 8)]
+            flujo += [Paragraph(re.sub(r" {2,}", " — ", l), mono) for l in b[1]] + [Spacer(1, 8)]
         elif tipo == "tabla":
             filas = [[Paragraph(f"<b>{c}</b>" if i == 0 else c, celda) for c in fila] for i, fila in enumerate(b[1])]
             total = sum(b[2])
             flujo += [Table(filas, colWidths=[ancho * a / total for a in b[2]], repeatRows=1, style=[
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8e8e8"))]), Spacer(1, 10)]
+                ("GRID", (0, 0), (-1, -1), 1, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]), Spacer(1, 10)]
         elif tipo == "imagen":
             w, h = ImageReader(str(b[1])).getSize()
             escala = min(ancho * 0.85 / w, 8.5 * cm / h)
@@ -392,12 +433,15 @@ def campo(parrafo, instruccion):
 
 def generar_word(bloques, destino):
     doc = Document()
-    for nombre, fuente, tam in [("Normal", "Calibri", 11), ("Heading 1", "Calibri Light", 16),
-                                ("Heading 2", "Calibri Light", 13)]:
+    # Word y Google Docs: Arial en negro; el índice lo inserta el autor a partir de los encabezados.
+    for nombre, fuente, tam in [("Normal", "Arial", 11), ("Heading 1", "Arial", 16), ("Heading 2", "Arial", 13),
+                                ("List Bullet", "Arial", 11)]:
         estilo = doc.styles[nombre]
         estilo.font.name, estilo.font.size = fuente, Pt(tam)
         estilo.font.color.rgb = RGBColor(0, 0, 0)
-        fonts = estilo.element.rPr.rFonts
+        if nombre != "Normal":
+            estilo.font.bold = nombre.startswith("Heading")
+        fonts = estilo.element.get_or_add_rPr().get_or_add_rFonts()
         for attr in list(fonts.attrib):
             del fonts.attrib[attr]
         for attr in ("w:ascii", "w:hAnsi", "w:cs"):
@@ -409,29 +453,31 @@ def generar_word(bloques, destino):
     pie = sec.footer.paragraphs[0]
     pie.alignment = WD_ALIGN_PARAGRAPH.CENTER
     campo(pie, "PAGE")
-    for texto in PORTADA:
-        par = doc.add_paragraph()
+    doc.add_picture(str(LOGO), width=Cm(7))
+    doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    for etiqueta, valor in PORTADA:
+        par = runs(doc.add_paragraph(), f"**{etiqueta}:** {valor}")
         par.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        par.paragraph_format.space_after = Pt(30)
-        run = par.add_run(texto)
-        run.font.name, run.font.size = "Calibri Light", Pt(16)
+        par.paragraph_format.space_after = Pt(18)
     doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
-    doc.add_paragraph("Índice")
-    # Word rellena el índice con páginas al actualizar el campo (clic derecho > Actualizar campos).
-    campo(doc.add_paragraph(), 'TOC \\o "1-2" \\h')
+    titulo = doc.add_paragraph().add_run("Índice temático")
+    titulo.bold, titulo.font.size = True, Pt(16)
     for b in bloques:
         if b[0] in ("h1", "h2"):
-            par = doc.add_heading(b[1], int(b[0][1]))
-            if b[1].startswith("1. "):
-                par.paragraph_format.page_break_before = True
+            if b[0] == "h1":
+                doc.add_page_break()
+            doc.add_heading(b[1], int(b[0][1]))
         elif b[0] == "p":
-            doc.add_paragraph(b[1]).alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            runs(doc.add_paragraph(), b[1]).alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        elif b[0] == "ref":
+            formato = runs(doc.add_paragraph(), b[1]).paragraph_format
+            formato.left_indent, formato.first_line_indent = Cm(0.9), Cm(-0.9)
         elif b[0] == "ul":
             for t in b[1]:
                 doc.add_paragraph(t, style="List Bullet").alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         elif b[0] == "codigo":
-            run = doc.add_paragraph().add_run("\n".join(b[1]))
-            run.font.name, run.font.size = "Courier New", Pt(8)
+            run = doc.add_paragraph().add_run("\n".join(re.sub(r" {2,}", " — ", linea) for linea in b[1]))
+            run.font.size = Pt(9)
         elif b[0] == "tabla":
             tabla = doc.add_table(rows=len(b[1]), cols=len(b[2]), style="Table Grid")
             for i, fila in enumerate(b[1]):
