@@ -28,6 +28,16 @@ Para que otras personas prueben SysCol sin instalar nada existe un **modo demo**
 
 El build normal (`npm run build`) no incluye el modo demo.
 
+## Pruebas por historia de usuario
+
+[`frontend/tests/historias.cjs`](frontend/tests/historias.cjs) automatiza las 12 historias (HU-01 a HU-12). Con el sistema encendido, desde `frontend/`:
+
+```sh
+npm run test:historias
+```
+
+Variables opcionales: `BASE_URL` (por defecto `http://127.0.0.1:4200`; con Docker usa `http://localhost:8080`), `BROWSER_CHANNEL=chrome` para usar el Chrome instalado y `VIDEO=1` para grabar la demostración. Las capturas quedan en `docs/proyecto-final/evidencias/`.
+
 ## Instalación local
 
 Requisitos: Docker Engine con Compose. Para desarrollar sin Docker: Python 3.13, Node 24 y PostgreSQL 16 o posterior.
