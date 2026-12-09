@@ -18,28 +18,104 @@ El proxy limita intentos de registro e inicio de sesión por IP. Ajusta ese lím
 
 ## Copias de seguridad y restauración
 
-Haz copias diarias y antes de actualizar. Conserva una copia cifrada fuera del equipo. La información incluye nombres, teléfonos y saldos de clientes: restringe quién puede acceder a los archivos.
+El servicio opcional `backup` ([compose.backup.yml](../compose.backup.yml)) hace **una copia diaria cifrada** de PostgreSQL, conserva **las últimas 14**, puede dejar otra copia **fuera del equipo** y **avisa si falla**. Corre dentro de Docker, así que funciona igual en Windows y en Linux sin tareas programadas ni cron.
 
-Ejemplo sin redirección binaria de PowerShell:
+La información incluye nombres, teléfonos y saldos de clientes. Las copias van cifradas (AES-256), pero restringe igualmente quién accede a la carpeta. `backups/` está en `.gitignore`: no la subas a GitHub.
 
-```sh
-mkdir backups
-docker compose exec db pg_dump -U syscol -Fc -f /tmp/syscol.dump syscol
-docker compose cp db:/tmp/syscol.dump ./backups/syscol-AAAA-MM-DD.dump
+### 1. Configurar (una sola vez)
+
+En `.env`:
+
+```dotenv
+BACKUP_PASSPHRASE=una frase larga que solo tú conoces, de 16 caracteres o más
+BACKUP_HORA=23:00
+BACKUP_CONSERVAR=14
+BACKUP_OFFSITE_DIR=
+BACKUP_ALERT_URL=
 ```
 
-Comprueba el código de salida y que el archivo exista y tenga contenido. Usa un nombre nuevo para cada copia. La carpeta `backups/` no se debe subir a GitHub.
+**Guarda `BACKUP_PASSPHRASE` también fuera del equipo** (en papel o en un gestor de contraseñas). Sin ella las copias no se pueden abrir, ni siquiera por ti. Usa una frase distinta de `POSTGRES_PASSWORD` y `SECRET_KEY`.
 
-Prueba la restauración en una base **nueva**, nunca sobre la base en uso:
+**Copia fuera del equipo (`BACKUP_OFFSITE_DIR`).** Una carpeta que no dependa de este disco: una memoria USB, una carpeta sincronizada de OneDrive o Google Drive (planes gratuitos) o un disco de red. Dentro de esa carpeta crea **una vez** un archivo vacío llamado `.syscol-destino`. Si la USB o el disco no está conectado, el archivo no aparece y la copia se marca como fallida en vez de quedarse en el mismo equipo sin avisar.
 
-```sh
-docker compose exec db createdb -U syscol syscol_restore
-docker compose cp ./backups/syscol-AAAA-MM-DD.dump db:/tmp/restore.dump
-docker compose exec db pg_restore -U syscol --no-owner -d syscol_restore /tmp/restore.dump
-docker compose exec db psql -U syscol -d syscol_restore -c "SELECT count(*) FROM ventas; SELECT count(*) FROM clientes;"
+**Aviso si falla (`BACKUP_ALERT_URL`), opcional.** Una URL que recibe un mensaje corto cuando una copia falla; no incluye datos de clientes. Sin cuenta ni pago puedes usar [ntfy](https://ntfy.sh): instala la app en el celular, suscríbete a un tema difícil de adivinar (por ejemplo `syscol-colmado-7f3k9q2`) y pon `BACKUP_ALERT_URL=https://ntfy.sh/syscol-colmado-7f3k9q2`. Cualquiera que conozca el tema puede leer los avisos: no uses el nombre del colmado.
+
+Aunque no configures el aviso, cada fallo queda en `backups/ULTIMO_ERROR.txt` y el servicio aparece como `unhealthy` en `docker compose ps`. También aparece como `unhealthy` si pasan 26 horas sin una copia correcta.
+
+### 2. Encender
+
+**Windows (PowerShell, con Docker Desktop abierto):**
+
+```powershell
+docker compose -f docker-compose.yml -f compose.backup.yml up -d --build --wait
+docker compose -f docker-compose.yml -f compose.backup.yml ps
+Get-ChildItem backups
 ```
 
-Solo cambia la conexión de la aplicación después de comprobar registros y saldos restaurados. No uses `docker compose down -v` en producción: elimina el volumen de datos.
+- En Docker Desktop activa **Settings → General → Start Docker Desktop when you sign in**: así las copias siguen después de reiniciar.
+- Ejemplo de carpeta externa: `BACKUP_OFFSITE_DIR=C:/Users/Ana/OneDrive/SysCol-copias` (con `/`, no `\`). Crea ahí el archivo vacío: `New-Item C:/Users/Ana/OneDrive/SysCol-copias/.syscol-destino`.
+
+**Linux:**
+
+```sh
+docker compose -f docker-compose.yml -f compose.backup.yml up -d --build --wait
+docker compose -f docker-compose.yml -f compose.backup.yml ps
+sudo ls -l backups
+```
+
+- Ejemplo con USB: `BACKUP_OFFSITE_DIR=/media/ana/USB/syscol-copias` y `touch /media/ana/USB/syscol-copias/.syscol-destino`.
+- Los archivos quedan con permisos solo para `root`; usa `sudo` para verlos o copiarlos.
+
+Al encender, el servicio hace una copia enseguida si no hay una correcta de las últimas 24 horas: así compruebas la configuración en el momento. Después copia cada día a `BACKUP_HORA` (hora dominicana). Si el equipo estaba apagado a esa hora, la copia se hace al volver a encenderlo.
+
+### 3. Revisar que funciona
+
+```sh
+docker compose -f docker-compose.yml -f compose.backup.yml ps backup
+docker compose -f docker-compose.yml -f compose.backup.yml logs --tail 20 backup
+```
+
+Debe decir `healthy` y mostrar líneas `Copia lista: /backups/syscol-AAAA-MM-DD_HHMMSS.dump.enc`. Si dice `unhealthy`, lee `backups/ULTIMO_ERROR.txt`. Si el servicio está detenido, no puede avisar: revisa `ps` de vez en cuando.
+
+**Copia manual antes de actualizar SysCol:**
+
+```sh
+docker compose -f docker-compose.yml -f compose.backup.yml exec backup /ops/respaldar.sh
+```
+
+### 4. Simulacro de restauración (una vez al mes)
+
+Restaura la copia más reciente en una base **nueva** (`syscol_prueba_<fecha>`), muestra cuántos colmados, productos, clientes, ventas y fiao pendiente contiene, y luego borra esa base. **Nunca** toca la base en uso: se niega a restaurar sobre `syscol` y nunca escribe sobre una base que ya exista.
+
+```sh
+docker compose -f docker-compose.yml -f compose.backup.yml exec backup /ops/probar-restauracion.sh
+```
+
+Opciones: indicar un archivo (`/backups/syscol-AAAA-MM-DD_HHMMSS.dump.enc`), `--conservar` para dejar la base de prueba y revisarla, y `--base nombre` para elegir el nombre. Compara los números con lo que ves en la aplicación.
+
+### 5. Restauración real (si se perdieron o dañaron los datos)
+
+Hazlo con calma y con la copia elegida **por nombre** (no la "más reciente", que podría ser una copia hecha después del problema).
+
+1. Detén la aplicación y deja solo la base: `docker compose -f docker-compose.yml -f compose.backup.yml stop backend frontend backup`.
+   - En un equipo nuevo: instala SysCol, copia el `.env` (con la misma `BACKUP_PASSPHRASE`) y el archivo de la copia en `backups/`, y ejecuta `docker compose up -d --wait db`.
+2. Restaura en una base nueva y revisa el resumen:
+
+   ```sh
+   docker compose -f docker-compose.yml -f compose.backup.yml run --rm --entrypoint /ops/probar-restauracion.sh backup /backups/syscol-AAAA-MM-DD_HHMMSS.dump.enc --conservar --base syscol_nueva
+   ```
+
+3. Cambia de base, conservando la anterior por si acaso:
+
+   ```sh
+   docker compose exec db psql -U syscol -d postgres -c "ALTER DATABASE syscol RENAME TO syscol_anterior;" -c "ALTER DATABASE syscol_nueva RENAME TO syscol;"
+   ```
+
+4. Enciende todo: `docker compose -f docker-compose.yml -f compose.backup.yml up -d --wait`. Revisa ventas, clientes y saldos en la aplicación. Borra `syscol_anterior` solo cuando estés seguro.
+
+Para trabajar con el archivo sin cifrar (por ejemplo para un técnico), `ops/backup/descifrar.sh` lo deja en `backups/restaurar.dump`; bórralo al terminar.
+
+No uses `docker compose down -v` en producción: elimina el volumen de datos.
 
 ## Actualizaciones y cuentas antiguas
 
