@@ -58,6 +58,7 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-compose-password
       SECRET_KEY: ci-only-compose-secret-never-production-123456
+      BACKUP_PASSPHRASE: ci-only-backup-passphrase-123456
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d --wait
@@ -66,6 +67,17 @@ jobs:
           curl -fsS http://localhost:8080/ | grep '<app-root>'
           curl -fsS http://localhost:8080/api/ready
           curl -fsS -X POST http://localhost:8080/api/auth/register -H 'Content-Type: application/json' --data '{"nombre":"CI","colmado":"CI Store","email":"ci@example.com","password":"ci-password-12345"}'
+      - name: Backups, retention and restore into a new database
+        run: |
+          C="docker compose -f docker-compose.yml -f compose.backup.yml"
+          $C up -d --build --wait backup
+          $C exec -T backup /ops/respaldar.sh
+          $C exec -T backup /ops/probar-restauracion.sh | tee restore.log
+          grep -q "colmados: 1" restore.log
+          if $C exec -T backup /ops/probar-restauracion.sh --base syscol; then echo "Debía negarse a restaurar sobre syscol"; exit 1; fi
+          for i in 1 2 3; do sleep 1; $C exec -T -e BACKUP_CONSERVAR=2 backup /ops/respaldar.sh; done
+          test "$(sudo find backups -maxdepth 1 -name 'syscol-*.dump.enc' | wc -l)" = 2
+          $C exec -T backup /ops/salud.sh
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -78,6 +90,6 @@ jobs:
           npx playwright install --with-deps chromium
           npm run test:e2e
       - if: failure()
-        run: docker compose logs
+        run: docker compose -f docker-compose.yml -f compose.backup.yml logs
       - if: always()
-        run: docker compose down -v
+        run: docker compose -f docker-compose.yml -f compose.backup.yml down -v
