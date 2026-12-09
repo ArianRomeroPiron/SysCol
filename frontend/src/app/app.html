@@ -925,7 +925,8 @@
               <td data-label="Pago">
                 <span class="chip" [class.fiaochip]="s['metodo_pago']==='fiao'"
                   >{{methods[s['metodo_pago']]||s['metodo_pago']}}</span
-                >
+                >@if(s['anulada']){ <span class="chip voidchip">Anulada</span>}
+                @else if(s['devoluciones']?.length){ <span class="chip">Con devolución</span>}
               </td>
               <td data-label="Total" class="num">
                 <strong>{{money(s['total'])}}</strong>
@@ -1371,6 +1372,32 @@
     <div class="sliptotal">
       <span>Total</span><strong>{{money(r['total'])}}</strong>
     </div>
+    @for(x of r['devoluciones']||[];track x.id){
+    <ul class="sliplines sliptax">
+      <li>
+        <span
+          >{{x.tipo==='anulacion'?'Anulación':'Devolución'}} ·
+          {{x.fecha|date:'short':'-0400'}} · {{x.motivo}}</span
+        >
+      </li>
+      @for(d of x.detalles;track d.id){
+      <li>
+        <span>{{d.nombre}} × {{d.cantidad}}</span
+        ><span>−{{money(d.subtotal)}}</span>
+      </li>
+      } @if(+x.reembolso>0){
+      <li>
+        <span>Reembolsado al cliente</span><span>{{money(x.reembolso)}}</span>
+      </li>
+      }
+    </ul>
+    } @if(r['devoluciones']?.length){
+    <div class="sliptotal">
+      <span>Total neto</span><strong>{{money(netTotal(r))}}</strong>
+    </div>
+    } @if(r['anulada']){
+    <p class="slipvoid">VENTA ANULADA</p>
+    }
     <small>Comprobante interno. No es una factura fiscal.</small>
   </div>
   <div class="actions">
@@ -1380,6 +1407,36 @@
       >Imprimir</button
     ><button (click)="receipt.set(null)">Cerrar</button>
   </div>
+  @if(isManager()&&!r['anulada']){
+  <form class="refund" (ngSubmit)="refund(r,false)">
+    <h3>Devolver o anular</h3>
+    @for(d of r['detalles'];track d.id){ @if(d.cantidad-returned(r,d)>0){
+    <label
+      >{{d.nombre}} (quedan {{d.cantidad-returned(r,d)}})<input
+        type="number"
+        min="0"
+        [max]="d.cantidad-returned(r,d)"
+        [name]="'dev'+d.id"
+        [(ngModel)]="refundQty[d.id_producto]"
+    /></label>
+    } }
+    <label
+      >Motivo<input
+        name="motivo"
+        [(ngModel)]="refundReason"
+        required
+        minlength="3"
+        maxlength="200"
+        placeholder="Ej.: producto dañado"
+    /></label>
+    <div class="actions">
+      <button [disabled]="busy()">Registrar devolución</button
+      ><button type="button" class="danger" [disabled]="busy()" (click)="refund(r,true)">
+        Anular venta
+      </button>
+    </div>
+  </form>
+  }
 </section>
 } } @if(error()){
 <div class="toast error" role="alert">

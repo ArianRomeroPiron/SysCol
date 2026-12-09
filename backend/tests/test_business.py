@@ -278,3 +278,107 @@ def test_itbis_fiscal_data_summary_and_export(api):
     ch = {"Authorization": "Bearer " + token["access_token"]}
     assert api.get("/ventas/exportar?desde=2026-01-01&hasta=2026-01-02", headers=ch).status_code == 403
     assert api.put("/colmado", headers=ch, json={}).status_code == 403
+
+
+def money(value):
+    return Decimal(str(value)).quantize(Decimal("0.01"))
+
+
+def test_partial_return_and_void_adjust_stock_debt_itbis_and_reports(api):
+    from datetime import date, timedelta
+
+    h = account(api)
+    p, c = setup(api, h)  # Arroz 35.50 con ITBIS 18 %, 10 unidades; Ana con límite 200
+    sold = api.post("/ventas", headers=h, json=sale(p, c, 4)).json()
+    assert money(sold["total"]) == Decimal("142.00") and money(sold["impuesto"]) == Decimal("21.66")
+    returns, void = f"/ventas/{sold['id']}/devoluciones", f"/ventas/{sold['id']}/anular"
+
+    def back(qty, ref=None, motivo="Producto dañado"):
+        body = {"referencia": ref or str(uuid4()), "motivo": motivo}
+        return api.post(returns, headers=h, json={**body, "detalles": [{"id_producto": p, "cantidad": qty}]})
+
+    def stock():
+        return api.get("/productos", headers=h).json()[0]["stock"]
+
+    def saldo():
+        return money(api.get("/clientes", headers=h).json()[0]["saldo"])
+
+    # Solo dueño o administrador, con motivo, y nunca más de lo vendido.
+    data = {"nombre": "Caja", "email": "caja@example.com", "password": "correct-horse-123"}
+    api.post("/auth/usuarios", headers=h, json=data)
+    token = api.post("/auth/login", data={"username": data["email"], "password": data["password"]}).json()
+    cashier = {"Authorization": "Bearer " + token["access_token"]}
+    assert api.post(void, headers=cashier, json={"referencia": str(uuid4()), "motivo": "Error"}).status_code == 403
+    assert api.post(void, headers=h, json={"referencia": str(uuid4())}).status_code == 422
+    assert back(1, motivo="ab").status_code == 422
+    assert back(5).status_code == 409
+    missing = {"referencia": str(uuid4()), "motivo": "Error", "detalles": [{"id_producto": 999, "cantidad": 1}]}
+    assert api.post(returns, headers=h, json=missing).status_code == 422
+    other = account(api, "other@example.com")
+    assert api.post(void, headers=other, json={"referencia": str(uuid4()), "motivo": "Error"}).status_code == 404
+    assert stock() == 6 and saldo() == Decimal("142.00")
+
+    # Devolución parcial: vuelve al inventario y descuenta el fiao; reintentar no duplica.
+    ref = str(uuid4())
+    first = back(1, ref)
+    assert first.status_code == 201, first.text
+    r = first.json()
+    assert (money(r["total"]), money(r["impuesto"]), money(r["reembolso"])) == (
+        Decimal("35.50"),
+        Decimal("5.42"),
+        Decimal("0.00"),
+    )
+    assert back(1, ref).json()["id"] == r["id"]
+    assert back(2, ref).status_code == 409
+    assert stock() == 7 and saldo() == Decimal("106.50")
+    assert back(4).status_code == 409  # quedan 3
+
+    # Con abono previo, lo que no cubre la deuda queda como reembolso al cliente.
+    debt = api.get("/deudas", headers=h).json()[0]
+    pay = {"referencia": str(uuid4()), "monto": "100.00"}
+    assert api.post(f"/deudas/{debt['id']}/abonos", headers=h, json=pay).status_code == 201
+    voided = api.post(void, headers=h, json={"referencia": str(uuid4()), "motivo": "Cliente desistió"})
+    assert voided.status_code == 201, voided.text
+    v = voided.json()
+    assert v["tipo"] == "anulacion" and [x["cantidad"] for x in v["detalles"]] == [3]
+    assert (money(v["total"]), money(v["impuesto"]), money(v["reembolso"])) == (
+        Decimal("106.50"),
+        Decimal("16.24"),  # 21.66 - 5.42: el ITBIS devuelto suma exactamente el original
+        Decimal("100.00"),
+    )
+    assert stock() == 10 and saldo() == 0
+    assert money(api.get("/deudas", headers=h).json()[0]["saldo_pendiente"]) == 0
+
+    # No se anula dos veces ni se devuelve después; la venta original se conserva.
+    assert api.post(void, headers=h, json={"referencia": str(uuid4()), "motivo": "Otra vez"}).status_code == 409
+    assert back(1).status_code == 409
+    kept = api.get(f"/ventas/{sold['id']}", headers=h).json()
+    assert kept["anulada"] is True and money(kept["total"]) == Decimal("142.00")
+    assert kept["detalles"][0]["cantidad"] == 4 and len(kept["devoluciones"]) == 2
+    moves = [m for m in api.get("/movimientos", headers=h).json() if m["cantidad"] > 0 and "venta" in m["motivo"]]
+    assert sorted(m["cantidad"] for m in moves) == [1, 3]
+
+    # Reportes, resumen fiscal y CSV quedan netos.
+    span = {"desde": (date.today() - timedelta(days=1)).isoformat(), "hasta": (date.today() + timedelta(days=1)).isoformat()}
+    report = api.get("/reportes", headers=h, params=span).json()
+    assert report["ventas"] == 0 and money(report["total"]) == 0 and money(report["itbis"]) == 0
+    assert money(report["devoluciones"]) == Decimal("142.00") and report["productos"] == []
+    summary = api.get("/fiscal/resumen", headers=h).json()
+    assert summary["ventas_30_dias"] == 0 and money(summary["mes"]["itbis"]) == 0
+    rows = api.get("/ventas/exportar", headers=h, params=span).text.lstrip("\ufeff").splitlines()
+    assert rows[0].endswith(",tipo,motivo") and len(rows) == 4
+    assert rows[2].split(",")[8] == "-1" and rows[3].endswith("anulacion,Cliente desistió")
+
+
+def test_cash_return_refunds_and_void_after_full_return(api):
+    h = account(api)
+    p, _ = setup(api, h)
+    sold = api.post("/ventas", headers=h, json=sale(p, quantity=2)).json()
+    url = f"/ventas/{sold['id']}/devoluciones"
+    body = {"motivo": "Vencido", "detalles": [{"id_producto": p, "cantidad": 2}]}
+    r = api.post(url, headers=h, json={**body, "referencia": str(uuid4())}).json()
+    assert money(r["reembolso"]) == Decimal("71.00") == money(r["total"])
+    assert api.post(url, headers=h, json={**body, "referencia": str(uuid4())}).status_code == 409
+    voided = api.post(f"/ventas/{sold['id']}/anular", headers=h, json={"referencia": str(uuid4()), "motivo": "Cierre"})
+    assert voided.status_code == 201 and money(voided.json()["total"]) == 0
+    assert api.get("/productos", headers=h).json()[0]["stock"] == 10
