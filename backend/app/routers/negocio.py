@@ -1,5 +1,6 @@
 import csv
 import io
+from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import quote
@@ -16,14 +17,27 @@ from app.models import (
     Categoria,
     Cliente,
     Colmado,
+    DetalleDevolucion,
     DetalleVenta,
     Deuda,
+    Devolucion,
     Movimiento,
     Producto,
     Usuario,
     Venta,
 )
-from app.schemas.negocio import PASOS_FE, Category, Customer, Fiscal, Payment, Product, Sale, Stock
+from app.schemas.negocio import (
+    PASOS_FE,
+    Category,
+    Customer,
+    Fiscal,
+    Payment,
+    Product,
+    Return,
+    Sale,
+    Stock,
+    Void,
+)
 
 router = APIRouter(tags=["Negocio"])
 
@@ -240,7 +254,8 @@ def edit_customer(
 
 
 def sale_out(obj):
-    return {**{c.name: getattr(obj, c.name) for c in Venta.__table__.columns}, "detalles": obj.detalles}
+    columns = {c.name: getattr(obj, c.name) for c in Venta.__table__.columns}
+    return {**columns, "detalles": obj.detalles, "devoluciones": obj.devoluciones}
 
 
 @router.post("/ventas", status_code=201)
@@ -361,7 +376,16 @@ def export_sales(
         .where(Venta.colmado_id == user.colmado_id, Venta.fecha >= start, Venta.fecha < end)
         .order_by(Venta.fecha, Venta.id)
     ).all()
-    ids = {x.id_cliente for x in sales if x.id_cliente}
+    returns = db.scalars(
+        select(Devolucion)
+        .where(Devolucion.colmado_id == user.colmado_id, Devolucion.fecha >= start, Devolucion.fecha < end)
+        .order_by(Devolucion.fecha, Devolucion.id)
+    ).all()
+    sold = {x.id: x for x in sales}
+    missing = {r.id_venta for r in returns} - set(sold)
+    if missing:
+        sold.update({x.id: x for x in db.scalars(select(Venta).where(Venta.id.in_(missing)))})
+    ids = {x.id_cliente for x in sold.values() if x.id_cliente}
     clients = {c.id: c for c in db.scalars(select(Cliente).where(Cliente.id.in_(ids)))} if ids else {}
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
@@ -369,21 +393,28 @@ def export_sales(
         [
             "venta", "fecha", "hora", "metodo_pago", "cliente", "rnc_cedula_cliente",
             "razon_social_cliente", "producto", "cantidad", "precio_unitario",
-            "tasa_itbis", "base_imponible", "itbis", "total_linea",
+            "tasa_itbis", "base_imponible", "itbis", "total_linea", "tipo", "motivo",
         ]
     )  # fmt: skip
-    for sale in sales:
-        local = sale.fecha.replace(tzinfo=sale.fecha.tzinfo or UTC).astimezone(DR)
+    # Devoluciones y anulaciones salen como filas negativas en la fecha en que se hicieron.
+    events = [(x.fecha, 0, x.id, x, x, 1) for x in sales] + [
+        (r.fecha, 1, r.id, r, sold[r.id_venta], -1) for r in returns
+    ]
+    for when, _, _, event, sale, sign in sorted(events, key=lambda e: e[:3]):
+        local = when.replace(tzinfo=when.tzinfo or UTC).astimezone(DR)
         client = clients.get(sale.id_cliente)
-        for d in sale.detalles:
+        tipo, motivo = ("venta", "") if sign == 1 else (event.tipo, event.motivo)
+        for d in event.detalles:
             itbis = d.itbis if d.itbis is not None else Decimal("0.00")
+            unit = d.precio_venta if sign == 1 else d.subtotal / d.cantidad
             writer.writerow(
                 [
                     sale.id, local.strftime("%Y-%m-%d"), local.strftime("%H:%M"), sale.metodo_pago,
                     client.nombre if client else "", (client.rnc or "") if client else "",
-                    (client.razon_social or "") if client else "", d.nombre, d.cantidad,
-                    f"{d.precio_venta:.2f}", "" if d.tasa_itbis is None else d.tasa_itbis,
-                    f"{d.subtotal - itbis:.2f}", f"{itbis:.2f}", f"{d.subtotal:.2f}",
+                    (client.razon_social or "") if client else "", d.nombre, sign * d.cantidad,
+                    f"{unit:.2f}", "" if d.tasa_itbis is None else d.tasa_itbis,
+                    f"{sign * (d.subtotal - itbis):.2f}", f"{sign * itbis:.2f}", f"{sign * d.subtotal:.2f}",
+                    tipo, motivo,
                 ]
             )  # fmt: skip
     name = f"syscol-ventas-{desde}-{hasta}.csv"
@@ -397,6 +428,116 @@ def export_sales(
 @router.get("/ventas/{id}")
 def get_sale(id: int, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     return sale_out(owned(db, Venta, id, user))
+
+
+def refund(id, data, tipo, user, db):
+    """Anula o devuelve parte de una venta en una transacción: stock, fiao e ITBIS."""
+    manager(user)
+    ref = str(data.referencia)
+    wanted = sorted((x.id_producto, x.cantidad) for x in data.detalles) if tipo == "devolucion" else None
+    existing = db.scalar(
+        select(Devolucion).where(Devolucion.colmado_id == user.colmado_id, Devolucion.referencia == ref)
+    )
+    if existing:
+        same = sorted((x.id_producto, x.cantidad) for x in existing.detalles)
+        if existing.id_venta != id or existing.tipo != tipo or (wanted is not None and wanted != same):
+            raise HTTPException(409, "Referencia utilizada para otra devolución")
+        return existing
+    if wanted is not None and len({x[0] for x in wanted}) != len(wanted):
+        raise HTTPException(422, "Agrupa las cantidades del mismo producto")
+    sale = owned(db, Venta, id, user, lock=True)
+    if sale.anulada:
+        raise HTTPException(409, "La venta ya está anulada")
+    qty, tax_back = Counter(), Counter()
+    for r in sale.devoluciones:
+        for x in r.detalles:
+            qty[x.id_detalle] += x.cantidad
+            tax_back[x.id_detalle] += x.itbis
+    lines = {d.id_producto: d for d in sale.detalles}
+    if wanted is None:
+        items = [(d, d.cantidad - qty[d.id]) for d in sale.detalles if d.cantidad > qty[d.id]]
+    else:
+        items = []
+        for pid, amount in wanted:
+            d = lines.get(pid)
+            if d is None:
+                raise HTTPException(422, "El producto no está en esta venta")
+            left = d.cantidad - qty[d.id]
+            if amount > left:
+                raise HTTPException(409, f"No puedes devolver más de lo vendido: {d.nombre} (quedan {left})")
+            items.append((d, amount))
+    client = owned(db, Cliente, sale.id_cliente, user, lock=True) if sale.metodo_pago == "fiao" else None
+    label = "Anulación" if tipo == "anulacion" else "Devolución"
+    details = []
+    total = tax = Decimal(0)
+    for d, amount in sorted(items, key=lambda x: x[0].id_producto):
+        db.execute(update(Producto).where(Producto.id == d.id_producto).values(stock=Producto.stock + amount))
+        db.add(
+            Movimiento(
+                colmado_id=user.colmado_id,
+                producto_id=d.id_producto,
+                usuario_id=user.id,
+                cantidad=amount,
+                motivo=f"{label} venta {sale.referencia}: {data.motivo}"[:200],
+            )
+        )
+        subtotal = d.precio_venta * amount
+        # Al devolver todo lo que queda se usa el ITBIS restante exacto, sin diferencias de redondeo.
+        if amount == d.cantidad - qty[d.id]:
+            itbis = (d.itbis or Decimal(0)) - tax_back[d.id]
+        else:
+            itbis = included_itbis(subtotal, d.tasa_itbis or 0)
+        total += subtotal
+        tax += itbis
+        details.append(
+            DetalleDevolucion(
+                id_detalle=d.id,
+                id_producto=d.id_producto,
+                nombre=d.nombre,
+                cantidad=amount,
+                subtotal=subtotal,
+                tasa_itbis=d.tasa_itbis,
+                itbis=itbis,
+            )
+        )
+    refunded = total
+    if client:
+        debt = db.scalar(select(Deuda).where(Deuda.id_venta == sale.id).with_for_update())
+        applied = min(total, debt.saldo_pendiente)
+        if applied:
+            db.execute(
+                update(Deuda).where(Deuda.id == debt.id).values(saldo_pendiente=Deuda.saldo_pendiente - applied)
+            )
+            db.execute(update(Cliente).where(Cliente.id == client.id).values(saldo=Cliente.saldo - applied))
+        refunded = total - applied
+    obj = Devolucion(
+        colmado_id=user.colmado_id,
+        id_venta=sale.id,
+        usuario_id=user.id,
+        referencia=ref,
+        tipo=tipo,
+        motivo=data.motivo,
+        total=total,
+        impuesto=tax,
+        reembolso=refunded,
+        detalles=details,
+    )
+    db.add(obj)
+    if tipo == "anulacion":
+        sale.anulada = True
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+@router.post("/ventas/{id}/devoluciones", status_code=201)
+def return_items(id: int, data: Return, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    return refund(id, data, "devolucion", user, db)
+
+
+@router.post("/ventas/{id}/anular", status_code=201)
+def void_sale(id: int, data: Void, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    return refund(id, data, "anulacion", user, db)
 
 
 @router.get("/deudas")
@@ -459,38 +600,61 @@ def reports(
     manager(user)
     start, end = period(desde, hasta)
     conditions = (Venta.colmado_id == user.colmado_id, Venta.fecha >= start, Venta.fecha < end)
-    count, total, itbis = db.execute(
-        select(
-            func.count(Venta.id),
-            func.coalesce(func.sum(Venta.total), 0),
-            func.coalesce(func.sum(Venta.impuesto), 0),
-        ).where(*conditions)
-    ).one()
-    top = (
-        db.execute(
-            select(
-                DetalleVenta.nombre,
-                func.sum(DetalleVenta.cantidad).label("cantidad"),
-                func.sum(DetalleVenta.subtotal).label("total"),
-            )
-            .join(Venta, Venta.id == DetalleVenta.id_venta)
-            .where(*conditions)
-            .group_by(DetalleVenta.id_producto, DetalleVenta.nombre)
-            .order_by(func.sum(DetalleVenta.cantidad).desc())
-            .limit(20)
+    # Las devoluciones cuentan en el día en que se hicieron, como una nota de crédito.
+    returns = (Devolucion.colmado_id == user.colmado_id, Devolucion.fecha >= start, Devolucion.fecha < end)
+    count = db.scalar(select(func.count(Venta.id)).where(*conditions, Venta.anulada.is_(False)))
+    total, itbis = db.execute(
+        select(func.coalesce(func.sum(Venta.total), 0), func.coalesce(func.sum(Venta.impuesto), 0)).where(
+            *conditions
         )
-        .mappings()
-        .all()
-    )
+    ).one()
+    back, back_itbis = db.execute(
+        select(func.coalesce(func.sum(Devolucion.total), 0), func.coalesce(func.sum(Devolucion.impuesto), 0)).where(
+            *returns
+        )
+    ).one()
+    net = {}
+    sold = db.execute(
+        select(
+            DetalleVenta.id_producto,
+            DetalleVenta.nombre,
+            func.sum(DetalleVenta.cantidad),
+            func.sum(DetalleVenta.subtotal),
+        )
+        .join(Venta, Venta.id == DetalleVenta.id_venta)
+        .where(*conditions)
+        .group_by(DetalleVenta.id_producto, DetalleVenta.nombre)
+    ).all()
+    for pid, name, qty, amount in sold:
+        row = net.setdefault(pid, {"nombre": name, "cantidad": 0, "total": Decimal(0)})
+        row["cantidad"] += qty
+        row["total"] += Decimal(amount)
+    given_back = db.execute(
+        select(
+            DetalleDevolucion.id_producto,
+            DetalleDevolucion.nombre,
+            func.sum(DetalleDevolucion.cantidad),
+            func.sum(DetalleDevolucion.subtotal),
+        )
+        .join(Devolucion, Devolucion.id == DetalleDevolucion.id_devolucion)
+        .where(*returns)
+        .group_by(DetalleDevolucion.id_producto, DetalleDevolucion.nombre)
+    ).all()
+    for pid, name, qty, amount in given_back:
+        row = net.setdefault(pid, {"nombre": name, "cantidad": 0, "total": Decimal(0)})
+        row["cantidad"] -= qty
+        row["total"] -= Decimal(amount)
+    top = sorted((x for x in net.values() if x["cantidad"] > 0), key=lambda x: -x["cantidad"])[:20]
     pending = db.scalar(
         select(func.coalesce(func.sum(Cliente.saldo), 0)).where(Cliente.colmado_id == user.colmado_id)
     )
     return {
         "ventas": count,
-        "total": total,
-        "itbis": itbis,
+        "total": Decimal(total) - Decimal(back),
+        "itbis": Decimal(itbis) - Decimal(back_itbis),
+        "devoluciones": back,
         "deuda_pendiente": pending,
-        "productos": [dict(x) for x in top],
+        "productos": top,
     }
 
 
@@ -531,8 +695,8 @@ def fiscal_summary(user: Usuario = Depends(get_current_user), db: Session = Depe
     today = datetime.now(DR).date()
     start, end = period(today - timedelta(days=29), today)
     month_start, _ = period(today.replace(day=1), today)
-    mine = Venta.colmado_id == user.colmado_id
-    last_30 = db.scalar(select(func.count(Venta.id)).where(mine, Venta.fecha >= start, Venta.fecha < end))
+    mine = (Venta.colmado_id == user.colmado_id, Venta.anulada.is_(False))
+    last_30 = db.scalar(select(func.count(Venta.id)).where(*mine, Venta.fecha >= start, Venta.fecha < end))
     rows = db.execute(
         select(
             DetalleVenta.tasa_itbis,
@@ -540,14 +704,32 @@ def fiscal_summary(user: Usuario = Depends(get_current_user), db: Session = Depe
             func.coalesce(func.sum(DetalleVenta.itbis), 0),
         )
         .join(Venta, Venta.id == DetalleVenta.id_venta)
-        .where(mine, Venta.fecha >= month_start, Venta.fecha < end)
+        .where(Venta.colmado_id == user.colmado_id, Venta.fecha >= month_start, Venta.fecha < end)
         .group_by(DetalleVenta.tasa_itbis)
-        .order_by(DetalleVenta.tasa_itbis.desc())
     ).all()
+    back = db.execute(
+        select(
+            DetalleDevolucion.tasa_itbis,
+            func.coalesce(func.sum(DetalleDevolucion.subtotal), 0),
+            func.coalesce(func.sum(DetalleDevolucion.itbis), 0),
+        )
+        .join(Devolucion, Devolucion.id == DetalleDevolucion.id_devolucion)
+        .where(Devolucion.colmado_id == user.colmado_id, Devolucion.fecha >= month_start, Devolucion.fecha < end)
+        .group_by(DetalleDevolucion.tasa_itbis)
+    ).all()
+    by_rate = {}
+    for sign, group in ((1, rows), (-1, back)):
+        for rate, amount, itbis in group:
+            acc = by_rate.setdefault(rate, [Decimal(0), Decimal(0)])
+            acc[0] += sign * Decimal(amount)
+            acc[1] += sign * Decimal(itbis)
+    rows = sorted(
+        ((r, t, i) for r, (t, i) in by_rate.items() if t or i), key=lambda x: (x[0] is None, -(x[0] or 0))
+    )
     with_rnc = db.scalar(
         select(func.count(Venta.id))
         .join(Cliente, Cliente.id == Venta.id_cliente)
-        .where(mine, Venta.fecha >= start, Venta.fecha < end, Cliente.rnc.is_not(None))
+        .where(*mine, Venta.fecha >= start, Venta.fecha < end, Cliente.rnc.is_not(None))
     )
     return {
         "ventas_30_dias": last_30,

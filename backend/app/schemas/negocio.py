@@ -88,6 +88,15 @@ class Sale(Input):
     detalles: list[Item] = Field(min_length=1, max_length=200)
 
 
+class Void(Input):
+    referencia: UUID
+    motivo: str = Field(min_length=3, max_length=200)
+
+
+class Return(Void):
+    detalles: list[Item] = Field(min_length=1, max_length=200)
+
+
 class Payment(Input):
     referencia: UUID
     monto: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]

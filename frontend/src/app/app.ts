@@ -650,6 +650,62 @@ export class App implements OnDestroy {
       "Cliente #" + id
     );
   }
+  refundQty: Record<number, number> = {};
+  refundReason = "";
+  refundRef = this.uuid();
+  returned(r: Row, d: Row): number {
+    return (r["devoluciones"] || [])
+      .flatMap((x: Row) => x["detalles"])
+      .filter((x: Row) => x["id_detalle"] === d["id"])
+      .reduce((sum: number, x: Row) => sum + x["cantidad"], 0);
+  }
+  netTotal(r: Row) {
+    return (r["devoluciones"] || []).reduce(
+      (sum: number, x: Row) => sum - Number(x["total"]),
+      Number(r["total"]),
+    );
+  }
+  async refund(r: Row, anular: boolean) {
+    const detalles = r["detalles"]
+      .map((d: Row) => ({
+        id_producto: d["id_producto"],
+        cantidad: Number(this.refundQty[d["id_producto"]]) || 0,
+      }))
+      .filter((x: Row) => x["cantidad"] > 0);
+    if (this.refundReason.trim().length < 3) {
+      this.error.set("Escribe el motivo (mínimo 3 letras).");
+      return;
+    }
+    if (!anular && !detalles.length) {
+      this.error.set("Indica cuántas unidades se devuelven.");
+      return;
+    }
+    if (
+      anular &&
+      !confirm("¿Anular la venta #" + r["id"] + "? Todo lo pendiente vuelve al inventario.")
+    )
+      return;
+    await this.run(async () => {
+      const result = await this.api(
+        "/ventas/" + r["id"] + (anular ? "/anular" : "/devoluciones"),
+        "POST",
+        anular
+          ? { referencia: this.refundRef, motivo: this.refundReason }
+          : { referencia: this.refundRef, motivo: this.refundReason, detalles },
+      );
+      this.refundRef = this.uuid();
+      this.refundQty = {};
+      this.refundReason = "";
+      this.receipt.set(await this.api("/ventas/" + r["id"]));
+      await this.load();
+      this.notice.set(
+        (anular ? "Venta anulada." : "Devolución registrada.") +
+          (Number(result.reembolso) > 0
+            ? " Entrega al cliente " + this.money(result.reembolso) + "."
+            : ""),
+      );
+    });
+  }
   async pay(d: Row) {
     await this.run(async () => {
       const id = d["id"];
