@@ -1376,15 +1376,15 @@
     <ul class="sliplines sliptax">
       <li>
         <span
-          >{{x.tipo==='anulacion'?'Anulación':x.tipo==='cambio'?'Cambio':'Devolución'}}
-          · {{x.fecha|date:'short':'-0400'}} · {{x.motivo}}@if(x.id_venta_nueva){
-          · nueva venta #{{x.id_venta_nueva}}}</span
+          >{{refundLabels[x.tipo]||x.tipo}} · {{x.fecha|date:'short':'-0400'}} ·
+          {{x.motivo}}@if(x.id_venta_nueva){ · nueva venta #{{x.id_venta_nueva}}}
+          @if(x.danado&&x.tipo!=='reemplazo'){ · dañado, no vuelve al inventario}</span
         >
       </li>
       @for(d of x.detalles;track d.id){
       <li>
         <span>{{d.nombre}} × {{d.cantidad}}</span
-        ><span>−{{money(d.subtotal)}}</span>
+        ><span>{{x.tipo==='reemplazo'?'Unidad nueva, sin costo':'−'+money(d.subtotal)}}</span>
       </li>
       } @if(+x.reembolso>0){
       <li>
@@ -1394,7 +1394,7 @@
       </li>
       }
     </ul>
-    } @if(r['devoluciones']?.length){
+    } @if(netTotal(r)!==+r['total']){
     <div class="sliptotal">
       <span>Total neto</span><strong>{{money(netTotal(r))}}</strong>
     </div>
@@ -1411,7 +1411,7 @@
     ><button (click)="receipt.set(null)">Cerrar</button>
   </div>
   @if(isManager()&&!r['anulada']){
-  <form class="refund" (ngSubmit)="refund(r,false)">
+  <form class="refund" (ngSubmit)="refund(r,'devolucion')">
     <h3>Devolver o anular</h3>
     @for(d of r['detalles'];track d.id){ @if(d.cantidad-returned(r,d)>0){
     <label
@@ -1432,6 +1432,10 @@
         maxlength="200"
         placeholder="Ej.: producto dañado"
     /></label>
+    <label class="check"
+      ><input type="checkbox" name="danado" [(ngModel)]="refundDamaged" /> Está dañado: no
+      vuelve al inventario</label
+    >
     @if(swapOpen()){
     <fieldset class="swap">
       <legend>Se lleva a cambio</legend>
@@ -1471,10 +1475,12 @@
       ><button type="button" [disabled]="busy()" (click)="closeSwap()">Cancelar</button>
     </div>
     } @else {
-    <div class="actions three">
-      <button [disabled]="busy()">Registrar devolución</button
-      ><button type="button" [disabled]="busy()" (click)="openSwap()">Cambiar producto</button
-      ><button type="button" class="danger" [disabled]="busy()" (click)="refund(r,true)">
+    <div class="actions grid2">
+      <button [disabled]="busy()">Devolver</button
+      ><button type="button" [disabled]="busy()" (click)="refund(r,'reemplazo')">
+        Reemplazar por defecto</button
+      ><button type="button" [disabled]="busy()" (click)="openSwap()">Cambiar por otro</button
+      ><button type="button" class="danger" [disabled]="busy()" (click)="refund(r,'anular')">
         Anular venta
       </button>
     </div>

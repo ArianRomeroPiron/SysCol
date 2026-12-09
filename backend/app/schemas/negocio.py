@@ -95,12 +95,14 @@ class Void(Input):
 
 class Return(Void):
     detalles: list[Item] = Field(min_length=1, max_length=200)
+    danado: bool = False  # lo devuelto no vuelve al inventario
 
 
 class Exchange(Void):
     devolver: list[Item] = Field(min_length=1, max_length=200)
     llevar: list[Item] = Field(min_length=1, max_length=200)
     metodo_pago: Literal["efectivo", "tarjeta", "transferencia", "fiao"]
+    danado: bool = False
 
 
 class Payment(Input):

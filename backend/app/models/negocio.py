@@ -125,7 +125,7 @@ class Devolucion(Base):
     id_venta = Column(Integer, ForeignKey("ventas.id"), nullable=False, index=True)
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     referencia = Column(String(80), nullable=False)
-    tipo = Column(String(20), nullable=False)  # anulacion | devolucion | cambio
+    tipo = Column(String(20), nullable=False)  # anulacion | devolucion | cambio | reemplazo
     motivo = Column(String(200), nullable=False)
     fecha = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
     total = Column(Numeric(14, 2), nullable=False)
@@ -134,6 +134,8 @@ class Devolucion(Base):
     reembolso = Column(Numeric(14, 2), nullable=False)
     # En un cambio, la venta con lo que el cliente se llevó.
     id_venta_nueva = Column(Integer, ForeignKey("ventas.id"), nullable=True)
+    # Lo devuelto estaba dañado y no volvió al inventario.
+    danado = Column(Boolean, nullable=False, server_default=false(), default=False)
     detalles = relationship("DetalleDevolucion", cascade="all, delete-orphan", lazy="selectin")
 
 

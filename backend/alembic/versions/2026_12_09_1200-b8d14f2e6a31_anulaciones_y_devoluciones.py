@@ -34,6 +34,7 @@ def upgrade() -> None:
         sa.Column("impuesto", sa.Numeric(14, 2), nullable=False),
         sa.Column("reembolso", sa.Numeric(14, 2), nullable=False),
         sa.Column("id_venta_nueva", sa.Integer(), nullable=True),
+        sa.Column("danado", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.ForeignKeyConstraint(["colmado_id"], ["colmados.id"]),
         sa.ForeignKeyConstraint(["id_venta_nueva"], ["ventas.id"]),
         sa.ForeignKeyConstraint(["id_venta"], ["ventas.id"]),
