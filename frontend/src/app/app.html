@@ -1388,7 +1388,9 @@
       </li>
       } @if(+x.reembolso>0){
       <li>
-        <span>Reembolsado al cliente</span><span>{{money(x.reembolso)}}</span>
+        <span
+          >{{x.id_venta_nueva?'Aplicado a la venta #'+x.id_venta_nueva:'Reembolsado al cliente'}}</span
+        ><span>{{money(x.reembolso)}}</span>
       </li>
       }
     </ul>
