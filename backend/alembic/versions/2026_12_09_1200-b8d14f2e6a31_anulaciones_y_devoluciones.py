@@ -1,4 +1,4 @@
-"""anulaciones y devoluciones de ventas
+"""anulaciones, devoluciones y cambios de ventas
 
 Revision ID: b8d14f2e6a31
 Revises: a7e3c91d4b20
@@ -33,7 +33,9 @@ def upgrade() -> None:
         sa.Column("total", sa.Numeric(14, 2), nullable=False),
         sa.Column("impuesto", sa.Numeric(14, 2), nullable=False),
         sa.Column("reembolso", sa.Numeric(14, 2), nullable=False),
+        sa.Column("id_venta_nueva", sa.Integer(), nullable=True),
         sa.ForeignKeyConstraint(["colmado_id"], ["colmados.id"]),
+        sa.ForeignKeyConstraint(["id_venta_nueva"], ["ventas.id"]),
         sa.ForeignKeyConstraint(["id_venta"], ["ventas.id"]),
         sa.ForeignKeyConstraint(["usuario_id"], ["usuarios.id"]),
         sa.PrimaryKeyConstraint("id"),

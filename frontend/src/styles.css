@@ -2132,3 +2132,26 @@ tr.settled td {
 .chip + .chip {
   margin-left: 4px;
 }
+.receipt .refund .actions.three {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.receipt .swap {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+.receipt .swaprow {
+  display: grid;
+  grid-template-columns: 1fr 64px auto;
+  gap: 6px;
+}
+.receipt .swapitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0;
+}

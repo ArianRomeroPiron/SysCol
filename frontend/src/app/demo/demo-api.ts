@@ -557,6 +557,23 @@ async function route(
     if (method === "GET") return [200, pageOf(mine(db.ventas).sort(byIdDesc), params)];
     if (method === "POST") return [201, registerSale(db, user!, body ?? {})];
   }
+  if (seg[0] === "ventas" && seg[1] && seg[2] === "cambio" && method === "POST") {
+    // La demo guarda solo si toda la petición termina bien, así que el cambio es todo o nada.
+    const data = body ?? {};
+    const original = owned(db, "ventas", Number(seg[1]), user!);
+    const back = registerRefund(db, user!, Number(seg[1]), { ...data, detalles: data.devolver }, "cambio");
+    const venta =
+      db.ventas.find((v) => v["id"] === back["id_venta_nueva"]) ??
+      registerSale(db, user!, {
+        referencia: "cambio-" + data.referencia,
+        id_cliente: original["id_cliente"],
+        metodo_pago: data.metodo_pago,
+        detalles: data.llevar,
+      });
+    back["id_venta_nueva"] = venta["id"];
+    const net = (venta["metodo_pago"] === "fiao" ? 0 : cents(venta["total"])) - cents(back["reembolso"]);
+    return [201, { devolucion: back, venta, cobrar: money(Math.max(net, 0)), devolver: money(Math.max(-net, 0)) }];
+  }
   if (seg[0] === "ventas" && seg[1] && method === "POST" && (seg[2] === "anular" || seg[2] === "devoluciones"))
     return [
       201,
