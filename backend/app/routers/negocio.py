@@ -30,6 +30,7 @@ from app.schemas.negocio import (
     PASOS_FE,
     Category,
     Customer,
+    Exchange,
     Fiscal,
     Payment,
     Product,
@@ -260,6 +261,14 @@ def sale_out(obj):
 
 @router.post("/ventas", status_code=201)
 def sale(data: Sale, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    obj = create_sale(data, user, db)
+    db.commit()
+    db.refresh(obj)
+    return sale_out(obj)
+
+
+def create_sale(data, user, db):
+    """Registra la venta sin confirmar la transacción, para poder combinarla con un cambio."""
     ref = str(data.referencia)
     existing = db.scalar(select(Venta).where(Venta.colmado_id == user.colmado_id, Venta.referencia == ref))
     if existing:
@@ -271,7 +280,7 @@ def sale(data: Sale, user: Usuario = Depends(get_current_user), db: Session = De
             or data.metodo_pago != existing.metodo_pago
         ):
             raise HTTPException(409, "Referencia utilizada para otra venta")
-        return sale_out(existing)
+        return existing
     ids = [x.id_producto for x in data.detalles]
     if len(ids) != len(set(ids)):
         raise HTTPException(422, "Agrupa las cantidades del mismo producto")
@@ -349,9 +358,7 @@ def sale(data: Sale, user: Usuario = Depends(get_current_user), db: Session = De
                 saldo_pendiente=total,
             )
         )
-    db.commit()
-    db.refresh(obj)
-    return sale_out(obj)
+    return obj
 
 
 @router.get("/ventas")
@@ -431,10 +438,17 @@ def get_sale(id: int, user: Usuario = Depends(get_current_user), db: Session = D
 
 
 def refund(id, data, tipo, user, db):
-    """Anula o devuelve parte de una venta en una transacción: stock, fiao e ITBIS."""
+    obj = register_refund(id, data, tipo, user, db)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+def register_refund(id, data, tipo, user, db):
+    """Anula, devuelve o cambia parte de una venta (sin commit): stock, fiao e ITBIS."""
     manager(user)
     ref = str(data.referencia)
-    wanted = sorted((x.id_producto, x.cantidad) for x in data.detalles) if tipo == "devolucion" else None
+    wanted = sorted((x.id_producto, x.cantidad) for x in data.detalles) if tipo != "anulacion" else None
     existing = db.scalar(
         select(Devolucion).where(Devolucion.colmado_id == user.colmado_id, Devolucion.referencia == ref)
     )
@@ -467,7 +481,7 @@ def refund(id, data, tipo, user, db):
                 raise HTTPException(409, f"No puedes devolver más de lo vendido: {d.nombre} (quedan {left})")
             items.append((d, amount))
     client = owned(db, Cliente, sale.id_cliente, user, lock=True) if sale.metodo_pago == "fiao" else None
-    label = "Anulación" if tipo == "anulacion" else "Devolución"
+    label = {"anulacion": "Anulación", "devolucion": "Devolución", "cambio": "Cambio"}[tipo]
     details = []
     total = tax = Decimal(0)
     for d, amount in sorted(items, key=lambda x: x[0].id_producto):
@@ -525,8 +539,6 @@ def refund(id, data, tipo, user, db):
     db.add(obj)
     if tipo == "anulacion":
         sale.anulada = True
-    db.commit()
-    db.refresh(obj)
     return obj
 
 
@@ -538,6 +550,38 @@ def return_items(id: int, data: Return, user: Usuario = Depends(get_current_user
 @router.post("/ventas/{id}/anular", status_code=201)
 def void_sale(id: int, data: Void, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     return refund(id, data, "anulacion", user, db)
+
+
+@router.post("/ventas/{id}/cambio", status_code=201)
+def exchange(id: int, data: Exchange, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Devuelve unos productos y vende otros en una sola transacción; si algo falla no se guarda nada."""
+    back = register_refund(
+        id, Return(referencia=data.referencia, motivo=data.motivo, detalles=data.devolver), "cambio", user, db
+    )
+    original = owned(db, Venta, id, user)
+    new = create_sale(
+        Sale(
+            referencia=data.referencia,
+            id_cliente=original.id_cliente,
+            metodo_pago=data.metodo_pago,
+            detalles=data.llevar,
+        ),
+        user,
+        db,
+    )
+    db.flush()
+    back.id_venta_nueva = new.id
+    db.commit()
+    db.refresh(back)
+    db.refresh(new)
+    # Lo devuelto en efectivo compensa lo que se cobra; si la venta nueva es fiao, va a la cuenta.
+    net = (Decimal(0) if new.metodo_pago == "fiao" else new.total) - back.reembolso
+    return {
+        "devolucion": back,
+        "venta": sale_out(new),
+        "cobrar": max(net, Decimal(0)),
+        "devolver": max(-net, Decimal(0)),
+    }
 
 
 @router.get("/deudas")

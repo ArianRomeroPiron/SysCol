@@ -382,3 +382,84 @@ def test_cash_return_refunds_and_void_after_full_return(api):
     voided = api.post(f"/ventas/{sold['id']}/anular", headers=h, json={"referencia": str(uuid4()), "motivo": "Cierre"})
     assert voided.status_code == 201 and money(voided.json()["total"]) == 0
     assert api.get("/productos", headers=h).json()[0]["stock"] == 10
+
+
+def test_exchange_is_one_transaction_with_difference(api):
+    h = account(api)
+    p, c = setup(api, h)  # Arroz 35.50, 10 unidades
+    cat = api.get("/categorias", headers=h).json()[0]["id"]
+    oil = {"nombre": "Aceite", "id_categoria": cat, "precio_compra": "60", "precio_venta": "100.00"}
+    q = api.post("/productos", headers=h, json=oil).json()["id"]
+    api.post(f"/productos/{q}/stock", headers=h, json={"cantidad": 5, "motivo": "Compra inicial"})
+
+    def stock():
+        return {x["id"]: x["stock"] for x in api.get("/productos", headers=h).json()}
+
+    def swap(sale_id, back, take, method="efectivo", ref=None):
+        return api.post(
+            f"/ventas/{sale_id}/cambio",
+            headers=h,
+            json={
+                "referencia": ref or str(uuid4()),
+                "motivo": "Se equivocó de producto",
+                "devolver": [{"id_producto": back[0], "cantidad": back[1]}],
+                "llevar": [{"id_producto": take[0], "cantidad": take[1]}],
+                "metodo_pago": method,
+            },
+        )
+
+    sold = api.post("/ventas", headers=h, json=sale(p, quantity=2)).json()
+
+    # Por algo más caro: el cliente paga la diferencia; reintentar no duplica.
+    ref = str(uuid4())
+    r = swap(sold["id"], (p, 1), (q, 1), ref=ref)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (money(body["cobrar"]), money(body["devolver"])) == (Decimal("64.50"), 0)
+    assert body["devolucion"]["tipo"] == "cambio"
+    assert body["devolucion"]["id_venta_nueva"] == body["venta"]["id"]
+    assert swap(sold["id"], (p, 1), (q, 1), ref=ref).json()["venta"]["id"] == body["venta"]["id"]
+    assert stock() == {p: 9, q: 4}
+
+    # Por algo más barato: se le devuelve la diferencia.
+    cheaper = swap(body["venta"]["id"], (q, 1), (p, 1)).json()
+    assert (money(cheaper["cobrar"]), money(cheaper["devolver"])) == (0, Decimal("64.50"))
+    assert stock() == {p: 8, q: 5}
+
+    # Sin stock o sin permiso no se guarda nada.
+    assert swap(sold["id"], (p, 1), (q, 50)).status_code == 409
+    assert stock() == {p: 8, q: 5}
+    assert len(api.get(f"/ventas/{sold['id']}", headers=h).json()["devoluciones"]) == 1
+    data = {"nombre": "Caja", "email": "caja@example.com", "password": "correct-horse-123"}
+    api.post("/auth/usuarios", headers=h, json=data)
+    token = api.post("/auth/login", data={"username": data["email"], "password": data["password"]}).json()
+    cashier = {"Authorization": "Bearer " + token["access_token"]}
+    assert (
+        api.post(
+            f"/ventas/{sold['id']}/cambio",
+            headers=cashier,
+            json={
+                "referencia": str(uuid4()),
+                "motivo": "Cambio",
+                "devolver": [{"id_producto": p, "cantidad": 1}],
+                "llevar": [{"id_producto": q, "cantidad": 1}],
+                "metodo_pago": "efectivo",
+            },
+        ).status_code
+        == 403
+    )
+
+    # Fiao: la diferencia va a la cuenta y respeta el límite (200).
+    fiado = api.post("/ventas", headers=h, json=sale(p, c, 4)).json()  # 142.00
+
+    def saldo():
+        return money(api.get("/clientes", headers=h).json()[0]["saldo"])
+
+    assert swap(fiado["id"], (p, 1), (q, 1), "fiao").status_code == 409  # 142 - 35.50 + 100 > 200
+    assert saldo() == Decimal("142.00")
+    ok = swap(fiado["id"], (p, 2), (q, 1), "fiao").json()
+    assert (money(ok["cobrar"]), money(ok["devolver"])) == (0, 0)
+    assert saldo() == Decimal("171.00")
+    before = stock()
+    assert swap(sold["id"], (p, 1), (q, 1), "fiao").status_code == 422  # venta sin cliente
+    assert stock() == before

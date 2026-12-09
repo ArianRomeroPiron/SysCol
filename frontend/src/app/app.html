@@ -1376,8 +1376,9 @@
     <ul class="sliplines sliptax">
       <li>
         <span
-          >{{x.tipo==='anulacion'?'Anulación':'Devolución'}} ·
-          {{x.fecha|date:'short':'-0400'}} · {{x.motivo}}</span
+          >{{x.tipo==='anulacion'?'Anulación':x.tipo==='cambio'?'Cambio':'Devolución'}}
+          · {{x.fecha|date:'short':'-0400'}} · {{x.motivo}}@if(x.id_venta_nueva){
+          · nueva venta #{{x.id_venta_nueva}}}</span
         >
       </li>
       @for(d of x.detalles;track d.id){
@@ -1429,12 +1430,53 @@
         maxlength="200"
         placeholder="Ej.: producto dañado"
     /></label>
+    @if(swapOpen()){
+    <fieldset class="swap">
+      <legend>Se lleva a cambio</legend>
+      <div class="swaprow">
+        <select name="swapPick" [(ngModel)]="swapPick" aria-label="Producto que se lleva">
+          <option [ngValue]="null">Elige un producto</option>
+          @for(p of swapProducts();track p['id']){
+          <option [ngValue]="p['id']">{{p['nombre']}} · {{money(p['precio_venta'])}}</option>
+          }
+        </select>
+        <input type="number" min="1" name="swapQty" [(ngModel)]="swapQty" aria-label="Cantidad" />
+        <button type="button" class="subtle" (click)="addSwap()">Agregar</button>
+      </div>
+      @for(x of swapItems;track x['id_producto']){
+      <p class="swapitem">
+        <span>{{x['nombre']}} × {{x['cantidad']}}</span
+        ><button
+          type="button"
+          class="subtle"
+          [attr.aria-label]="'Quitar '+x['nombre']"
+          (click)="swapItems.splice($index,1)"
+        >
+          Quitar
+        </button>
+      </p>
+      }
+      <label
+        >Pago de la diferencia<select name="swapMethod" [(ngModel)]="swapMethod">
+          @for(m of methodKeys;track m){<option [value]="m">{{methods[m]}}</option>}
+        </select></label
+      >
+      <p class="muted">{{swapHint(r)}}</p>
+    </fieldset>
     <div class="actions">
+      <button type="button" class="primary" [disabled]="busy()" (click)="exchange(r)">
+        Confirmar cambio</button
+      ><button type="button" [disabled]="busy()" (click)="closeSwap()">Cancelar</button>
+    </div>
+    } @else {
+    <div class="actions three">
       <button [disabled]="busy()">Registrar devolución</button
+      ><button type="button" [disabled]="busy()" (click)="openSwap()">Cambiar producto</button
       ><button type="button" class="danger" [disabled]="busy()" (click)="refund(r,true)">
         Anular venta
       </button>
     </div>
+    }
   </form>
   }
 </section>

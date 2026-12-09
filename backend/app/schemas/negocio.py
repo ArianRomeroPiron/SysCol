@@ -97,6 +97,12 @@ class Return(Void):
     detalles: list[Item] = Field(min_length=1, max_length=200)
 
 
+class Exchange(Void):
+    devolver: list[Item] = Field(min_length=1, max_length=200)
+    llevar: list[Item] = Field(min_length=1, max_length=200)
+    metodo_pago: Literal["efectivo", "tarjeta", "transferencia", "fiao"]
+
+
 class Payment(Input):
     referencia: UUID
     monto: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]

@@ -96,7 +96,9 @@ class Venta(Base):
     metodo_pago = Column(String(20), nullable=False)
     anulada = Column(Boolean, nullable=False, server_default=false(), default=False)
     detalles = relationship("DetalleVenta", cascade="all, delete-orphan", lazy="selectin")
-    devoluciones = relationship("Devolucion", lazy="selectin", order_by="Devolucion.id")
+    devoluciones = relationship(
+        "Devolucion", lazy="selectin", order_by="Devolucion.id", foreign_keys="Devolucion.id_venta"
+    )
 
 
 class DetalleVenta(Base):
@@ -123,13 +125,15 @@ class Devolucion(Base):
     id_venta = Column(Integer, ForeignKey("ventas.id"), nullable=False, index=True)
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     referencia = Column(String(80), nullable=False)
-    tipo = Column(String(20), nullable=False)  # anulacion | devolucion
+    tipo = Column(String(20), nullable=False)  # anulacion | devolucion | cambio
     motivo = Column(String(200), nullable=False)
     fecha = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
     total = Column(Numeric(14, 2), nullable=False)
     impuesto = Column(Numeric(14, 2), nullable=False)
     # Parte del total que no se descontó de un fiao y hay que devolver al cliente.
     reembolso = Column(Numeric(14, 2), nullable=False)
+    # En un cambio, la venta con lo que el cliente se llevó.
+    id_venta_nueva = Column(Integer, ForeignKey("ventas.id"), nullable=True)
     detalles = relationship("DetalleDevolucion", cascade="all, delete-orphan", lazy="selectin")
 
 
