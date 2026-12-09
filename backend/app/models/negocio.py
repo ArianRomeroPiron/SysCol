@@ -8,6 +8,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -93,7 +94,11 @@ class Venta(Base):
     impuesto = Column(Numeric(14, 2), nullable=False, default=0)
     total = Column(Numeric(14, 2), nullable=False)
     metodo_pago = Column(String(20), nullable=False)
+    anulada = Column(Boolean, nullable=False, server_default=false(), default=False)
     detalles = relationship("DetalleVenta", cascade="all, delete-orphan", lazy="selectin")
+    devoluciones = relationship(
+        "Devolucion", lazy="selectin", order_by="Devolucion.id", foreign_keys="Devolucion.id_venta"
+    )
 
 
 class DetalleVenta(Base):
@@ -108,6 +113,43 @@ class DetalleVenta(Base):
     # Nulos en ventas anteriores al registro del ITBIS.
     tasa_itbis = Column(Integer, nullable=True)
     itbis = Column(Numeric(14, 2), nullable=True)
+
+
+class Devolucion(Base):
+    """Anulación o devolución parcial: la venta original no se modifica, se registra este movimiento."""
+
+    __tablename__ = "devoluciones"
+    __table_args__ = (UniqueConstraint("colmado_id", "referencia"),)
+    id = Column(Integer, primary_key=True)
+    colmado_id = Column(Integer, ForeignKey("colmados.id"), nullable=False, index=True)
+    id_venta = Column(Integer, ForeignKey("ventas.id"), nullable=False, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    referencia = Column(String(80), nullable=False)
+    tipo = Column(String(20), nullable=False)  # anulacion | devolucion | cambio | reemplazo
+    motivo = Column(String(200), nullable=False)
+    fecha = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), index=True)
+    total = Column(Numeric(14, 2), nullable=False)
+    impuesto = Column(Numeric(14, 2), nullable=False)
+    # Parte del total que no se descontó de un fiao y hay que devolver al cliente.
+    reembolso = Column(Numeric(14, 2), nullable=False)
+    # En un cambio, la venta con lo que el cliente se llevó.
+    id_venta_nueva = Column(Integer, ForeignKey("ventas.id"), nullable=True)
+    # Lo devuelto estaba dañado y no volvió al inventario.
+    danado = Column(Boolean, nullable=False, server_default=false(), default=False)
+    detalles = relationship("DetalleDevolucion", cascade="all, delete-orphan", lazy="selectin")
+
+
+class DetalleDevolucion(Base):
+    __tablename__ = "detalle_devolucion"
+    id = Column(Integer, primary_key=True)
+    id_devolucion = Column(Integer, ForeignKey("devoluciones.id"), nullable=False, index=True)
+    id_detalle = Column(Integer, ForeignKey("detalle_venta.id"), nullable=False)
+    id_producto = Column(Integer, ForeignKey("productos.id"), nullable=False)
+    nombre = Column(String(160), nullable=False)
+    cantidad = Column(Integer, nullable=False)
+    subtotal = Column(Numeric(14, 2), nullable=False)
+    tasa_itbis = Column(Integer, nullable=True)
+    itbis = Column(Numeric(14, 2), nullable=False)
 
 
 class Deuda(Base):
