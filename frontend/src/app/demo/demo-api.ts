@@ -275,6 +275,107 @@ function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOStri
   return venta;
 }
 
+/** Anulación o devolución parcial, igual que en el servidor: la venta queda y se anota el movimiento. */
+function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) {
+  manager(user);
+  const ref = String(data["referencia"] ?? "");
+  const venta = owned(db, "ventas", id, user);
+  const existing = db.ventas
+    .filter((v) => v["colmado_id"] === user["colmado_id"])
+    .flatMap((v) => v["devoluciones"] ?? [])
+    .find((r: Row) => r["referencia"] === ref);
+  if (existing) {
+    if (existing["id_venta"] !== venta["id"] || existing["tipo"] !== tipo)
+      fail(409, "Referencia utilizada para otra devolución");
+    return existing;
+  }
+  const motivo = String(data["motivo"] ?? "").trim();
+  if (motivo.length < 3 || motivo.length > 200) fail(422, "Escribe el motivo (mínimo 3 letras).");
+  if (venta["anulada"]) fail(409, "La venta ya está anulada");
+  // Un reemplazo entrega otra unidad igual sin cobrar; lo dañado no vuelve al inventario.
+  const damaged = tipo === "reemplazo" || !!data["danado"];
+  const previous: Row[] = (venta["devoluciones"] ?? [])
+    .filter((r: Row) => r["tipo"] !== "reemplazo")
+    .flatMap((r: Row) => r["detalles"]);
+  const mineOf = (d: Row) => previous.filter((x) => x["id_detalle"] === d["id"]);
+  const left = (d: Row) => d["cantidad"] - mineOf(d).reduce((s, x) => s + x["cantidad"], 0);
+  let items: [Row, number][];
+  if (tipo === "anulacion") items = venta["detalles"].map((d: Row) => [d, left(d)]);
+  else {
+    const wanted: Row[] = data["detalles"] ?? [];
+    if (!wanted.length) fail(422, "Indica cuántas unidades se devuelven.");
+    items = wanted.map((w) => {
+      const d = venta["detalles"].find((d: Row) => d["id_producto"] === Number(w["id_producto"]));
+      if (!d) fail(422, "El producto no está en esta venta");
+      const cantidad = Number(w["cantidad"]);
+      if (!Number.isInteger(cantidad) || cantidad < 1) fail(422, "Cantidad no válida.");
+      if (cantidad > left(d)) fail(409, `No puedes devolver más de lo vendido: ${d.nombre} (quedan ${left(d)})`);
+      return [d, cantidad] as [Row, number];
+    });
+  }
+  let total = 0;
+  let tax = 0;
+  const detalles = items
+    .filter(([, n]) => n > 0)
+    .map(([d, cantidad]) => {
+      const subtotal = tipo === "reemplazo" ? 0 : cents(d["precio_venta"]) * cantidad;
+      // Al devolver todo lo que queda se usa el ITBIS restante exacto.
+      const itbis =
+        tipo === "reemplazo"
+          ? 0
+          : cantidad === left(d)
+          ? cents(d["itbis"] ?? 0) - mineOf(d).reduce((s, x) => s + cents(x["itbis"]), 0)
+          : includedTax(subtotal, Number(d["tasa_itbis"] ?? 0));
+      total += subtotal;
+      tax += itbis;
+      return {
+        id: nextId(db),
+        id_detalle: d["id"],
+        id_producto: d["id_producto"],
+        nombre: d["nombre"],
+        cantidad,
+        subtotal: money(subtotal),
+        tasa_itbis: d["tasa_itbis"] ?? null,
+        itbis: money(itbis),
+      };
+    });
+  for (const d of detalles) {
+    const p = db.productos.find((p) => p["id"] === d.id_producto);
+    if (!p) continue;
+    if (tipo === "reemplazo") {
+      if (p["stock"] < d.cantidad) fail(409, "Stock insuficiente: " + p["nombre"]);
+      p["stock"] -= d.cantidad;
+    } else if (!damaged) p["stock"] += d.cantidad;
+  }
+  let reembolso = total;
+  const debt = db.deudas.find((x) => x["id_venta"] === venta["id"]);
+  if (debt) {
+    const applied = Math.min(total, cents(debt["saldo_pendiente"]));
+    const client = owned(db, "clientes", debt["id_cliente"], user);
+    debt["saldo_pendiente"] = money(cents(debt["saldo_pendiente"]) - applied);
+    client["saldo"] = money(cents(client["saldo"]) - applied);
+    reembolso = total - applied;
+  }
+  const record = {
+    id: nextId(db),
+    colmado_id: user["colmado_id"],
+    id_venta: venta["id"],
+    usuario_id: user["id"],
+    referencia: ref,
+    tipo,
+    motivo,
+    fecha: new Date().toISOString(),
+    total: money(total),
+    impuesto: money(tax),
+    reembolso: money(reembolso),
+    danado: damaged,
+    detalles,
+  };
+  venta["devoluciones"] = [...(venta["devoluciones"] ?? []), record];
+  if (tipo === "anulacion") venta["anulada"] = true;
+  return record;
+}
+
 function registerPayment(db: Db, user: Row, id: number, data: Row, fecha = new Date().toISOString()) {
   const ref = String(data["referencia"] ?? "");
   const existing = db.abonos.find(
@@ -467,6 +568,34 @@ async function route(
     if (method === "GET") return [200, pageOf(mine(db.ventas).sort(byIdDesc), params)];
     if (method === "POST") return [201, registerSale(db, user!, body ?? {})];
   }
+  if (seg[0] === "ventas" && seg[1] && seg[2] === "cambio" && method === "POST") {
+    // La demo guarda solo si toda la petición termina bien, así que el cambio es todo o nada.
+    const data = body ?? {};
+    const original = owned(db, "ventas", Number(seg[1]), user!);
+    const back = registerRefund(db, user!, Number(seg[1]), { ...data, detalles: data.devolver }, "cambio");
+    const venta =
+      db.ventas.find((v) => v["id"] === back["id_venta_nueva"]) ??
+      registerSale(db, user!, {
+        referencia: "cambio-" + data.referencia,
+        id_cliente: original["id_cliente"],
+        metodo_pago: data.metodo_pago,
+        detalles: data.llevar,
+      });
+    back["id_venta_nueva"] = venta["id"];
+    const net = (venta["metodo_pago"] === "fiao" ? 0 : cents(venta["total"])) - cents(back["reembolso"]);
+    return [201, { devolucion: back, venta, cobrar: money(Math.max(net, 0)), devolver: money(Math.max(-net, 0)) }];
+  }
+  if (seg[0] === "ventas" && seg[1] && method === "POST" && ["anular", "devoluciones", "reemplazo"].includes(seg[2]))
+    return [
+      201,
+      registerRefund(
+        db,
+        user!,
+        Number(seg[1]),
+        body ?? {},
+        ({ anular: "anulacion", devoluciones: "devolucion", reemplazo: "reemplazo" } as Row)[seg[2]],
+      ),
+    ];
   if (seg[0] === "ventas" && seg[1] && seg[1] !== "exportar" && method === "GET")
     return [200, owned(db, "ventas", Number(seg[1]), user!)];
   if (path === "/deudas" && method === "GET")
@@ -488,22 +617,35 @@ async function route(
       const d = drDate(v["fecha"]);
       return d >= desde && d <= hasta;
     });
+    // Las devoluciones cuentan en el día en que se hicieron.
+    const devs: Row[] = mine(db.ventas)
+      .flatMap((v) => v["devoluciones"] ?? [])
+      .filter((r: Row) => drDate(r["fecha"]) >= desde && drDate(r["fecha"]) <= hasta);
     const top = new Map<number, { nombre: string; cantidad: number; total: number }>();
-    for (const v of ventas)
-      for (const d of v["detalles"]) {
-        const row = top.get(d.id_producto) ?? { nombre: d.nombre, cantidad: 0, total: 0 };
-        row.cantidad += d.cantidad;
-        row.total += cents(d.subtotal);
-        top.set(d.id_producto, row);
+    const add = (lines: Row[], sign: number) => {
+      for (const d of lines) {
+        const row = top.get(d["id_producto"]) ?? { nombre: d["nombre"], cantidad: 0, total: 0 };
+        row.cantidad += sign * d["cantidad"];
+        row.total += sign * cents(d["subtotal"]);
+        top.set(d["id_producto"], row);
       }
+    };
+    add(ventas.flatMap((v) => v["detalles"]), 1);
+    add(devs.filter((r) => r["tipo"] !== "reemplazo").flatMap((r) => r["detalles"]), -1);
+    const back = devs.reduce((s, r) => s + cents(r["total"]), 0);
     return [
       200,
       {
-        ventas: ventas.length,
-        total: money(ventas.reduce((s, v) => s + cents(v["total"]), 0)),
-        itbis: money(ventas.reduce((s, v) => s + cents(v["impuesto"] || 0), 0)),
+        ventas: ventas.filter((v) => !v["anulada"]).length,
+        total: money(ventas.reduce((s, v) => s + cents(v["total"]), 0) - back),
+        itbis: money(
+          ventas.reduce((s, v) => s + cents(v["impuesto"] || 0), 0) -
+            devs.reduce((s, r) => s + cents(r["impuesto"]), 0),
+        ),
+        devoluciones: money(back),
         deuda_pendiente: money(mine(db.clientes).reduce((s, c) => s + cents(c["saldo"]), 0)),
         productos: [...top.values()]
+          .filter((r) => r.cantidad > 0)
           .sort((a, b) => b.cantidad - a.cantidad)
           .slice(0, 20)
           .map((r) => ({ ...r, total: money(r.total) })),
@@ -542,7 +684,7 @@ async function route(
     const since = drDate(new Date(Date.parse(today + "T12:00:00" + DR_OFFSET) - 29 * 86400000).toISOString());
     const month = today.slice(0, 8) + "01";
     const ventas = mine(db.ventas);
-    const last30 = ventas.filter((v) => drDate(v["fecha"]) >= since);
+    const last30 = ventas.filter((v) => !v["anulada"] && drDate(v["fecha"]) >= since);
     const byRate = new Map<number, { total: number; itbis: number }>();
     for (const v of ventas.filter((v) => drDate(v["fecha"]) >= month))
       for (const d of v["detalles"]) {
@@ -552,7 +694,16 @@ async function route(
         row.itbis += cents(d.itbis ?? 0);
         byRate.set(rate, row);
       }
-    const rows = [...byRate.entries()].sort((a, b) => b[0] - a[0]);
+    for (const r of ventas.flatMap((v) => v["devoluciones"] ?? []))
+      if (drDate(r["fecha"]) >= month)
+        for (const d of r["detalles"]) {
+          const rate = d.tasa_itbis ?? 18;
+          const row = byRate.get(rate) ?? { total: 0, itbis: 0 };
+          row.total -= cents(d.subtotal);
+          row.itbis -= cents(d.itbis);
+          byRate.set(rate, row);
+        }
+    const rows = [...byRate.entries()].filter(([, r]) => r.total || r.itbis).sort((a, b) => b[0] - a[0]);
     const withRnc = last30.filter((v) => {
       const c = db.clientes.find((c) => c["id"] === v["id_cliente"]);
       return !!c?.["rnc"];
@@ -586,6 +737,7 @@ async function route(
       const t = String(v ?? "");
       return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
     };
+    // shortcut: la demo no exporta filas de devoluciones (el servidor sí); añadirlas si la demo se usa para contabilidad.
     const lines = [
       "venta,fecha,hora,metodo_pago,cliente,rnc_cedula_cliente,razon_social_cliente,producto,cantidad,precio_unitario,tasa_itbis,base_imponible,itbis,total_linea",
     ];

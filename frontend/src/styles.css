@@ -2093,7 +2093,70 @@ tr.settled td {
     -webkit-mask: none;
     padding: 0;
   }
-  .receipt .actions {
+  .receipt .actions,
+  .receipt .refund {
     display: none;
   }
+}
+
+.voidchip {
+  background: #f6e3e0;
+  color: var(--danger);
+}
+.slipvoid {
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--danger);
+}
+.receipt .refund {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 12px;
+  padding: 18px 20px;
+  background: var(--card);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.receipt .refund h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.receipt .refund label {
+  display: grid;
+  gap: 0.25rem;
+}
+.receipt .refund button.danger {
+  color: var(--danger);
+}
+.chip + .chip {
+  margin-left: 4px;
+}
+.receipt .refund .actions.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.receipt .refund label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.receipt .swap {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+}
+.receipt .swaprow {
+  display: grid;
+  grid-template-columns: 1fr 64px auto;
+  gap: 6px;
+}
+.receipt .swapitem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0;
 }
