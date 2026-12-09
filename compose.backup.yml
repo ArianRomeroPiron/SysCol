@@ -1,0 +1,29 @@
+# Copias de seguridad diarias cifradas. Ver docs/OPERACION.md.
+# docker compose -f docker-compose.yml -f compose.backup.yml up -d --build
+services:
+  backup:
+    build: ./ops/backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: syscol
+      PGDATABASE: syscol
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?Configura BACKUP_PASSPHRASE en .env}
+      BACKUP_HORA: ${BACKUP_HORA:-23:00}
+      BACKUP_CONSERVAR: ${BACKUP_CONSERVAR:-14}
+      BACKUP_OFFSITE_DIR: ${BACKUP_OFFSITE_DIR:-}
+      BACKUP_ALERT_URL: ${BACKUP_ALERT_URL:-}
+      TZ: AST4 # República Dominicana, UTC-4 sin horario de verano
+    volumes:
+      - ./backups:/backups
+      # Sin BACKUP_OFFSITE_DIR se monta una carpeta local que no se usa.
+      - ${BACKUP_OFFSITE_DIR:-./backups/.sin-carpeta-externa}:/offsite
+    healthcheck:
+      test: [CMD, /ops/salud.sh]
+      interval: 5m
+      timeout: 10s
+      start_period: 2m
