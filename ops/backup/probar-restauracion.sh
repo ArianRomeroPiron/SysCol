@@ -34,13 +34,19 @@ createdb "$target"
 pg_restore --no-owner --exit-on-error -d "$target" "$tmp"
 
 echo "Restaurada en la base nueva «$target»:"
+# Cuenta las filas de cada tabla que exista, para que sirva también con esquemas anteriores.
 psql -d "$target" -At -F ': ' -c "
-  SELECT 'versión del esquema', version_num FROM alembic_version
-  UNION ALL SELECT 'colmados', count(*)::text FROM colmados
-  UNION ALL SELECT 'productos', count(*)::text FROM productos
-  UNION ALL SELECT 'clientes', count(*)::text FROM clientes
-  UNION ALL SELECT 'ventas', count(*)::text FROM ventas
-  UNION ALL SELECT 'fiao pendiente (RD\$)', coalesce(sum(saldo), 0)::text FROM clientes"
+  SELECT 'versión del esquema', version_num FROM alembic_version" 2> /dev/null || echo "versión del esquema: desconocida"
+psql -d "$target" -At -F ': ' -c "
+  SELECT table_name, (xpath('/row/c/text()',
+    query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text
+  FROM information_schema.tables
+  WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> 'alembic_version'
+  ORDER BY table_name"
+if [ "$(psql -d "$target" -At -c "SELECT count(*) FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'clientes' AND column_name = 'saldo'")" = 1 ]; then
+  psql -d "$target" -At -F ': ' -c "SELECT 'fiao pendiente (RD\$)', coalesce(sum(saldo), 0)::text FROM clientes"
+fi
 
 if [ "$keep" = si ]; then
   echo "La base «$target» quedó guardada para revisarla."
