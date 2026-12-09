@@ -463,3 +463,53 @@ def test_exchange_is_one_transaction_with_difference(api):
     before = stock()
     assert swap(sold["id"], (p, 1), (q, 1), "fiao").status_code == 422  # venta sin cliente
     assert stock() == before
+
+
+def test_defect_replacement_and_damaged_returns_keep_inventory_honest(api):
+    from datetime import date, timedelta
+
+    h = account(api)
+    p, _ = setup(api, h)  # Arroz 35.50, 10 unidades
+    sold = api.post("/ventas", headers=h, json=sale(p, quantity=2)).json()  # quedan 8
+    url = f"/ventas/{sold['id']}"
+
+    def stock():
+        return api.get("/productos", headers=h).json()[0]["stock"]
+
+    def body(qty, **extra):
+        return {"referencia": str(uuid4()), "motivo": "Saco roto", "detalles": [{"id_producto": p, "cantidad": qty}], **extra}
+
+    # Reemplazo: sale una unidad buena como merma; la venta y el dinero no cambian; reintentar no duplica.
+    data = body(1)
+    r = api.post(url + "/reemplazo", headers=h, json=data)
+    assert r.status_code == 201, r.text
+    assert r.json()["tipo"] == "reemplazo" and r.json()["danado"] is True
+    assert money(r.json()["total"]) == 0 and money(r.json()["reembolso"]) == 0
+    assert api.post(url + "/reemplazo", headers=h, json=data).json()["id"] == r.json()["id"]
+    assert stock() == 7
+    kept = api.get(url, headers=h).json()
+    assert money(kept["total"]) == Decimal("71.00") and kept["anulada"] is False
+    merma = [m for m in api.get("/movimientos", headers=h).json() if "Reemplazo" in m["motivo"]]
+    assert [m["cantidad"] for m in merma] == [-1]
+    assert api.post(url + "/reemplazo", headers=h, json=body(3)).status_code == 409  # más de lo vendido
+
+    # El cliente aún tiene sus 2 unidades: puede devolverlas; si están dañadas no vuelven al inventario.
+    back = api.post(url + "/devoluciones", headers=h, json=body(2, danado=True)).json()
+    assert money(back["reembolso"]) == Decimal("71.00") and back["danado"] is True
+    assert stock() == 7
+
+    # Reportes: el reemplazo no resta ventas ni dinero; la devolución sí.
+    span = {
+        "desde": (date.today() - timedelta(days=1)).isoformat(),
+        "hasta": (date.today() + timedelta(days=1)).isoformat(),
+    }
+    report = api.get("/reportes", headers=h, params=span).json()
+    assert money(report["total"]) == 0 and report["productos"] == []
+    rows = api.get("/ventas/exportar", headers=h, params=span).text.lstrip("\ufeff").splitlines()
+    assert len(rows) == 3 and "reemplazo" not in "".join(rows)
+
+    # Sin stock para entregar el reemplazo, no se guarda nada.
+    other = api.post("/ventas", headers=h, json=sale(p, quantity=7)).json()
+    assert stock() == 0
+    assert api.post(f"/ventas/{other['id']}/reemplazo", headers=h, json=body(1)).status_code == 409
+    assert len(api.get(f"/ventas/{other['id']}", headers=h).json()["devoluciones"]) == 0

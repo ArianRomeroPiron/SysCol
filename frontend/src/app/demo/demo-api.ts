@@ -292,7 +292,11 @@ function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) 
   const motivo = String(data["motivo"] ?? "").trim();
   if (motivo.length < 3 || motivo.length > 200) fail(422, "Escribe el motivo (mínimo 3 letras).");
   if (venta["anulada"]) fail(409, "La venta ya está anulada");
-  const previous: Row[] = (venta["devoluciones"] ?? []).flatMap((r: Row) => r["detalles"]);
+  // Un reemplazo entrega otra unidad igual sin cobrar; lo dañado no vuelve al inventario.
+  const damaged = tipo === "reemplazo" || !!data["danado"];
+  const previous: Row[] = (venta["devoluciones"] ?? [])
+    .filter((r: Row) => r["tipo"] !== "reemplazo")
+    .flatMap((r: Row) => r["detalles"]);
   const mineOf = (d: Row) => previous.filter((x) => x["id_detalle"] === d["id"]);
   const left = (d: Row) => d["cantidad"] - mineOf(d).reduce((s, x) => s + x["cantidad"], 0);
   let items: [Row, number][];
@@ -314,10 +318,12 @@ function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) 
   const detalles = items
     .filter(([, n]) => n > 0)
     .map(([d, cantidad]) => {
-      const subtotal = cents(d["precio_venta"]) * cantidad;
+      const subtotal = tipo === "reemplazo" ? 0 : cents(d["precio_venta"]) * cantidad;
       // Al devolver todo lo que queda se usa el ITBIS restante exacto.
       const itbis =
-        cantidad === left(d)
+        tipo === "reemplazo"
+          ? 0
+          : cantidad === left(d)
           ? cents(d["itbis"] ?? 0) - mineOf(d).reduce((s, x) => s + cents(x["itbis"]), 0)
           : includedTax(subtotal, Number(d["tasa_itbis"] ?? 0));
       total += subtotal;
@@ -335,7 +341,11 @@ function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) 
     });
   for (const d of detalles) {
     const p = db.productos.find((p) => p["id"] === d.id_producto);
-    if (p) p["stock"] += d.cantidad;
+    if (!p) continue;
+    if (tipo === "reemplazo") {
+      if (p["stock"] < d.cantidad) fail(409, "Stock insuficiente: " + p["nombre"]);
+      p["stock"] -= d.cantidad;
+    } else if (!damaged) p["stock"] += d.cantidad;
   }
   let reembolso = total;
   const debt = db.deudas.find((x) => x["id_venta"] === venta["id"]);
@@ -358,6 +368,7 @@ function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) 
     total: money(total),
     impuesto: money(tax),
     reembolso: money(reembolso),
+    danado: damaged,
     detalles,
   };
   venta["devoluciones"] = [...(venta["devoluciones"] ?? []), record];
@@ -574,10 +585,16 @@ async function route(
     const net = (venta["metodo_pago"] === "fiao" ? 0 : cents(venta["total"])) - cents(back["reembolso"]);
     return [201, { devolucion: back, venta, cobrar: money(Math.max(net, 0)), devolver: money(Math.max(-net, 0)) }];
   }
-  if (seg[0] === "ventas" && seg[1] && method === "POST" && (seg[2] === "anular" || seg[2] === "devoluciones"))
+  if (seg[0] === "ventas" && seg[1] && method === "POST" && ["anular", "devoluciones", "reemplazo"].includes(seg[2]))
     return [
       201,
-      registerRefund(db, user!, Number(seg[1]), body ?? {}, seg[2] === "anular" ? "anulacion" : "devolucion"),
+      registerRefund(
+        db,
+        user!,
+        Number(seg[1]),
+        body ?? {},
+        ({ anular: "anulacion", devoluciones: "devolucion", reemplazo: "reemplazo" } as Row)[seg[2]],
+      ),
     ];
   if (seg[0] === "ventas" && seg[1] && seg[1] !== "exportar" && method === "GET")
     return [200, owned(db, "ventas", Number(seg[1]), user!)];
@@ -614,7 +631,7 @@ async function route(
       }
     };
     add(ventas.flatMap((v) => v["detalles"]), 1);
-    add(devs.flatMap((r) => r["detalles"]), -1);
+    add(devs.filter((r) => r["tipo"] !== "reemplazo").flatMap((r) => r["detalles"]), -1);
     const back = devs.reduce((s, r) => s + cents(r["total"]), 0);
     return [
       200,

@@ -385,7 +385,12 @@ def export_sales(
     ).all()
     returns = db.scalars(
         select(Devolucion)
-        .where(Devolucion.colmado_id == user.colmado_id, Devolucion.fecha >= start, Devolucion.fecha < end)
+        .where(
+            Devolucion.colmado_id == user.colmado_id,
+            Devolucion.fecha >= start,
+            Devolucion.fecha < end,
+            Devolucion.tipo != "reemplazo",
+        )
         .order_by(Devolucion.fecha, Devolucion.id)
     ).all()
     sold = {x.id: x for x in sales}
@@ -445,8 +450,12 @@ def refund(id, data, tipo, user, db):
 
 
 def register_refund(id, data, tipo, user, db):
-    """Anula, devuelve o cambia parte de una venta (sin commit): stock, fiao e ITBIS."""
+    """Anula, devuelve, cambia o reemplaza parte de una venta (sin commit): stock, fiao e ITBIS.
+
+    Un reemplazo entrega otra unidad igual sin cobrar: la venta no cambia y la unidad sale como merma.
+    """
     manager(user)
+    damaged = tipo == "reemplazo" or getattr(data, "danado", False)
     ref = str(data.referencia)
     wanted = sorted((x.id_producto, x.cantidad) for x in data.detalles) if tipo != "anulacion" else None
     existing = db.scalar(
@@ -464,6 +473,8 @@ def register_refund(id, data, tipo, user, db):
         raise HTTPException(409, "La venta ya está anulada")
     qty, tax_back = Counter(), Counter()
     for r in sale.devoluciones:
+        if r.tipo == "reemplazo":  # el cliente sigue teniendo esas unidades
+            continue
         for x in r.detalles:
             qty[x.id_detalle] += x.cantidad
             tax_back[x.id_detalle] += x.itbis
@@ -481,23 +492,39 @@ def register_refund(id, data, tipo, user, db):
                 raise HTTPException(409, f"No puedes devolver más de lo vendido: {d.nombre} (quedan {left})")
             items.append((d, amount))
     client = owned(db, Cliente, sale.id_cliente, user, lock=True) if sale.metodo_pago == "fiao" else None
-    label = {"anulacion": "Anulación", "devolucion": "Devolución", "cambio": "Cambio"}[tipo]
+    label = {
+        "anulacion": "Anulación",
+        "devolucion": "Devolución",
+        "cambio": "Cambio",
+        "reemplazo": "Reemplazo por defecto",
+    }[tipo]
     details = []
     total = tax = Decimal(0)
     for d, amount in sorted(items, key=lambda x: x[0].id_producto):
-        db.execute(update(Producto).where(Producto.id == d.id_producto).values(stock=Producto.stock + amount))
-        db.add(
-            Movimiento(
-                colmado_id=user.colmado_id,
-                producto_id=d.id_producto,
-                usuario_id=user.id,
-                cantidad=amount,
-                motivo=f"{label} venta {sale.referencia}: {data.motivo}"[:200],
+        # Lo dañado no vuelve al inventario; en un reemplazo además sale una unidad buena.
+        change = -amount if tipo == "reemplazo" else 0 if damaged else amount
+        if change:
+            changed = db.execute(
+                update(Producto)
+                .where(Producto.id == d.id_producto, Producto.stock + change >= 0)
+                .values(stock=Producto.stock + change)
             )
-        )
-        subtotal = d.precio_venta * amount
+            if changed.rowcount != 1:
+                raise HTTPException(409, f"Stock insuficiente: {d.nombre}")
+            db.add(
+                Movimiento(
+                    colmado_id=user.colmado_id,
+                    producto_id=d.id_producto,
+                    usuario_id=user.id,
+                    cantidad=change,
+                    motivo=f"{label} venta {sale.referencia}: {data.motivo}"[:200],
+                )
+            )
+        subtotal = Decimal(0) if tipo == "reemplazo" else d.precio_venta * amount
         # Al devolver todo lo que queda se usa el ITBIS restante exacto, sin diferencias de redondeo.
-        if amount == d.cantidad - qty[d.id]:
+        if tipo == "reemplazo":
+            itbis = Decimal(0)
+        elif amount == d.cantidad - qty[d.id]:
             itbis = (d.itbis or Decimal(0)) - tax_back[d.id]
         else:
             itbis = included_itbis(subtotal, d.tasa_itbis or 0)
@@ -534,6 +561,7 @@ def register_refund(id, data, tipo, user, db):
         total=total,
         impuesto=tax,
         reembolso=refunded,
+        danado=damaged,
         detalles=details,
     )
     db.add(obj)
@@ -547,6 +575,11 @@ def return_items(id: int, data: Return, user: Usuario = Depends(get_current_user
     return refund(id, data, "devolucion", user, db)
 
 
+@router.post("/ventas/{id}/reemplazo", status_code=201)
+def replace_items(id: int, data: Return, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    return refund(id, data, "reemplazo", user, db)
+
+
 @router.post("/ventas/{id}/anular", status_code=201)
 def void_sale(id: int, data: Void, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     return refund(id, data, "anulacion", user, db)
@@ -556,7 +589,11 @@ def void_sale(id: int, data: Void, user: Usuario = Depends(get_current_user), db
 def exchange(id: int, data: Exchange, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
     """Devuelve unos productos y vende otros en una sola transacción; si algo falla no se guarda nada."""
     back = register_refund(
-        id, Return(referencia=data.referencia, motivo=data.motivo, detalles=data.devolver), "cambio", user, db
+        id,
+        Return(referencia=data.referencia, motivo=data.motivo, detalles=data.devolver, danado=data.danado),
+        "cambio",
+        user,
+        db,
     )
     original = owned(db, Venta, id, user)
     new = create_sale(
@@ -681,7 +718,7 @@ def reports(
             func.sum(DetalleDevolucion.subtotal),
         )
         .join(Devolucion, Devolucion.id == DetalleDevolucion.id_devolucion)
-        .where(*returns)
+        .where(*returns, Devolucion.tipo != "reemplazo")
         .group_by(DetalleDevolucion.id_producto, DetalleDevolucion.nombre)
     ).all()
     for pid, name, qty, amount in given_back:

@@ -652,9 +652,11 @@ export class App implements OnDestroy {
   }
   refundQty: Record<number, number> = {};
   refundReason = "";
+  refundDamaged = false;
   refundRef = this.uuid();
   returned(r: Row, d: Row): number {
     return (r["devoluciones"] || [])
+      .filter((x: Row) => x["tipo"] !== "reemplazo") // el cliente conserva esas unidades
       .flatMap((x: Row) => x["detalles"])
       .filter((x: Row) => x["id_detalle"] === d["id"])
       .reduce((sum: number, x: Row) => sum + x["cantidad"], 0);
@@ -681,6 +683,12 @@ export class App implements OnDestroy {
   swapPick: number | null = null;
   swapQty = 1;
   swapMethod = "efectivo";
+  readonly refundLabels: Record<string, string> = {
+    anulacion: "Anulación",
+    devolucion: "Devolución",
+    cambio: "Cambio",
+    reemplazo: "Reemplazo por defecto",
+  };
   get methodKeys() {
     return Object.keys(this.methods);
   }
@@ -744,10 +752,12 @@ export class App implements OnDestroy {
         devolver: devolver.map((x) => ({ id_producto: x["id_producto"], cantidad: x["cantidad"] })),
         llevar: this.swapItems.map((x) => ({ id_producto: x["id_producto"], cantidad: x["cantidad"] })),
         metodo_pago: this.swapMethod,
+        danado: this.refundDamaged,
       });
       this.refundRef = this.uuid();
       this.refundQty = {};
       this.refundReason = "";
+      this.refundDamaged = false;
       this.closeSwap();
       this.receipt.set(result.venta);
       await this.load();
@@ -763,7 +773,8 @@ export class App implements OnDestroy {
       );
     });
   }
-  async refund(r: Row, anular: boolean) {
+  async refund(r: Row, mode: "devolucion" | "reemplazo" | "anular") {
+    const anular = mode === "anular";
     const detalles = this.returnItems(r).map((x) => ({
       id_producto: x["id_producto"],
       cantidad: x["cantidad"],
@@ -773,7 +784,11 @@ export class App implements OnDestroy {
       return;
     }
     if (!anular && !detalles.length) {
-      this.error.set("Indica cuántas unidades se devuelven.");
+      this.error.set(
+        mode === "reemplazo"
+          ? "Indica cuántas unidades dañadas reemplazas."
+          : "Indica cuántas unidades se devuelven.",
+      );
       return;
     }
     if (
@@ -782,20 +797,28 @@ export class App implements OnDestroy {
     )
       return;
     await this.run(async () => {
+      const path = { anular: "/anular", reemplazo: "/reemplazo", devolucion: "/devoluciones" }[mode];
       const result = await this.api(
-        "/ventas/" + r["id"] + (anular ? "/anular" : "/devoluciones"),
+        "/ventas/" + r["id"] + path,
         "POST",
         anular
           ? { referencia: this.refundRef, motivo: this.refundReason }
-          : { referencia: this.refundRef, motivo: this.refundReason, detalles },
+          : mode === "reemplazo"
+            ? { referencia: this.refundRef, motivo: this.refundReason, detalles }
+            : { referencia: this.refundRef, motivo: this.refundReason, detalles, danado: this.refundDamaged },
       );
       this.refundRef = this.uuid();
       this.refundQty = {};
       this.refundReason = "";
+      this.refundDamaged = false;
       this.receipt.set(await this.api("/ventas/" + r["id"]));
       await this.load();
       this.notice.set(
-        (anular ? "Venta anulada." : "Devolución registrada.") +
+        {
+          anular: "Venta anulada.",
+          reemplazo: "Reemplazo registrado: entrega la unidad nueva. La venta no cambia.",
+          devolucion: "Devolución registrada.",
+        }[mode] +
           (Number(result.reembolso) > 0
             ? " Entrega al cliente " + this.money(result.reembolso) + "."
             : ""),
