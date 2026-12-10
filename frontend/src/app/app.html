@@ -325,7 +325,23 @@
         </ol>
       </section>
       }
-      @if(tab()==='ventas'||tab()==='inventario'){
+      @if(tab()==='ventas'&&!shift()){
+      <section class="panel cashclosed" aria-label="Caja cerrada">
+        <h2>La caja está cerrada</h2>
+        <p>Ábrela con el efectivo que hay en la gaveta para empezar a cobrar.</p>
+        <form class="payform" (ngSubmit)="openCash()">
+          <input
+            name="inicialpos"
+            aria-label="Efectivo inicial"
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="RD$"
+            [(ngModel)]="openAmount"
+          /><button class="primary" [disabled]="busy()">Abrir caja</button>
+        </form>
+      </section>
+      } @if(tab()==='ventas'||tab()==='inventario'){
       <form class="searchbar" role="search" (ngSubmit)="searchNow()">
         <div class="field">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -890,7 +906,15 @@
                     [max]="d['saldo_pendiente']"
                     [(ngModel)]="paymentValues[d['id']]"
                     required
-                  /><button
+                  /><select
+                    [attr.aria-label]="'Forma de pago deuda '+d['id']"
+                    [name]="'metodo'+d['id']"
+                    [(ngModel)]="paymentMethods[d['id']]"
+                  >
+                    <option [ngValue]="undefined">Efectivo</option>
+                    <option value="tarjeta">Tarjeta</option>
+                    <option value="transferencia">Transferencia</option></select
+                  ><button
                     class="primary"
                     [disabled]="busy()||+d['saldo_pendiente']<=0"
                   >
@@ -1323,6 +1347,149 @@
         <button type="button" (click)="helpQuery=''">Ver toda la ayuda</button>
       </div>
       }
+      } @if(tab()==='caja'){ @if(shift();as s){
+      <section class="panel">
+        <h2>Caja abierta</h2>
+        <p class="muted">
+          {{s['responsable']}} · desde {{s['abierto']|date:'short':'-0400'}} ·
+          inicial {{money(s['monto_inicial'])}}
+        </p>
+        @if(s['efectivo_esperado']!==undefined){
+        <div class="summary cashsummary">
+          <div class="figure lead">
+            <span>Efectivo esperado</span
+            ><strong>{{money(s['efectivo_esperado'])}}</strong>
+          </div>
+          <div class="figure">
+            <span>Ventas en efectivo</span
+            ><strong>{{money(s['ventas']['efectivo'])}}</strong>
+          </div>
+          <div class="figure">
+            <span>Abonos en efectivo</span
+            ><strong>{{money(s['abonos']['efectivo'])}}</strong>
+          </div>
+          <div class="figure">
+            <span>Tarjeta y transferencia</span
+            ><strong>{{money(+s['ventas']['tarjeta']+ +s['ventas']['transferencia']+ +s['abonos']['tarjeta']+ +s['abonos']['transferencia'])}}</strong>
+          </div>
+        </div>
+        }
+      </section>
+      <section class="panel">
+        <h2>Entrada o salida de efectivo</h2>
+        <form class="fields" (ngSubmit)="saveCashMove()">
+          <label
+            >Tipo<select name="mtipo" [(ngModel)]="cashMove.tipo">
+              <option value="salida">Salida: sale dinero</option>
+              <option value="entrada">Entrada: entra dinero</option>
+            </select></label
+          ><label
+            >Monto<input
+              name="mmonto"
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="RD$"
+              [(ngModel)]="cashMove.monto"
+              required /></label
+          ><label
+            >Motivo<input
+              name="mmotivo"
+              [(ngModel)]="cashMove.motivo"
+              minlength="3"
+              maxlength="200"
+              placeholder="Ej.: cambio para el delivery de Juan"
+              required
+          /></label>
+          <div class="formactions">
+            <button class="primary" [disabled]="busy()">Registrar</button>
+          </div>
+        </form>
+        @if(s['movimientos'].length){
+        <ul class="ledger">
+          @for(m of s['movimientos'];track $index){
+          <li>
+            <span class="ledgermain"
+              ><strong
+                >{{m.tipo==='entrada'?'+':'−'}}{{money(m.monto)}} ·
+                {{m.motivo}}</strong
+              ><span
+                >{{m.usuario}} · {{m.fecha|date:'shortTime':'-0400'}}</span
+              ></span
+            >
+          </li>
+          }
+        </ul>
+        }
+      </section>
+      @if(canClose(s)){
+      <section class="panel">
+        <h2>Cerrar caja</h2>
+        <p class="muted">
+          Cuenta el efectivo de la gaveta y escríbelo. La diferencia aparece al
+          cerrar.
+        </p>
+        <form class="fields" (ngSubmit)="closeCash()">
+          <label
+            >Efectivo contado<input
+              name="contado"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="RD$"
+              [(ngModel)]="closeForm.efectivo_contado"
+              required /></label
+          ><label
+            >Nota (opcional)<input
+              name="nota"
+              maxlength="300"
+              [(ngModel)]="closeForm.nota"
+              placeholder="Ej.: faltaron RD$200 del delivery"
+          /></label>
+          <div class="formactions">
+            <button class="primary" [disabled]="busy()">Cerrar caja</button>
+          </div>
+        </form>
+      </section>
+      } } @else {
+      <section class="panel">
+        <h2>Abrir caja</h2>
+        <form class="fields" (ngSubmit)="openCash()">
+          <label
+            >Efectivo inicial en la gaveta<input
+              name="inicial"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="RD$"
+              [(ngModel)]="openAmount"
+          /></label>
+          <div class="formactions">
+            <button class="primary" [disabled]="busy()">Abrir caja</button>
+          </div>
+        </form>
+      </section>
+      }
+      <section class="panel">
+        <h2>Turnos cerrados</h2>
+        <ul class="ledger">
+          @for(t of shifts();track t['id']){
+          <li>
+            <span class="ledgermain"
+              ><strong
+                >{{t['responsable']}} · {{t['abierto']|date:'short':'-0400'}}</strong
+              ><span [class.short]="+t['diferencia']<0"
+                >{{diffLabel(t['diferencia'])}}</span
+              ></span
+            ><button class="subtle" [disabled]="busy()" (click)="showShift(t['id'])">
+              Ver reporte
+            </button>
+          </li>
+          } @empty {
+          <li class="muted">Todavía no hay turnos cerrados.</li>
+          }
+        </ul>
+      </section>
       } @if(tab()==='equipo'){
       <section class="panel" id="employee-form">
         <h2>Agregar empleado</h2>
@@ -1406,7 +1573,97 @@
     </main>
   </div>
 </div>
-@if(receipt();as r){
+@if(shiftReport();as t){
+<div class="scrim" (click)="shiftReport.set(null)" aria-hidden="true"></div>
+<section class="receipt" role="dialog" aria-label="Reporte de cierre de caja">
+  <div class="slip">
+    <header class="sliphead">
+      <span class="brandmark"
+        ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+          <path [attr.d]="icons['store']" /></svg
+      ></span>
+      <h2>Cierre de caja · Turno #{{t['id']}}</h2>
+      @if(store();as st){<p class="slipstore">
+        {{st['razon_social']||st['nombre']}}
+      </p>}
+      <p>
+        {{t['responsable']}} · {{t['abierto']|date:'short':'-0400'}} →
+        {{t['cerrado']|date:'short':'-0400'}}@if(t['cerrado_por']&&t['cerrado_por']!==t['responsable']){
+        · cerró {{t['cerrado_por']}}}
+      </p>
+    </header>
+    <ul class="sliplines">
+      <li><span>Monto inicial</span><span>{{money(t['monto_inicial'])}}</span></li>
+      @for(k of methodKeys;track k){
+      <li>
+        <span>Ventas · {{methods[k]}}</span
+        ><span>{{money(t['ventas'][k])}}</span>
+      </li>
+      }
+      <li><span>Cantidad de ventas</span><span>{{t['cantidad_ventas']}}</span></li>
+    </ul>
+    <ul class="sliplines sliptax">
+      <li>
+        <span>Abonos de fiao · Efectivo</span
+        ><span>{{money(t['abonos']['efectivo'])}}</span>
+      </li>
+      <li>
+        <span>Abonos de fiao · Tarjeta y transferencia</span
+        ><span>{{money(+t['abonos']['tarjeta']+ +t['abonos']['transferencia'])}}</span>
+      </li>
+      <li>
+        <span>Devuelto en efectivo ({{t['cantidad_devoluciones']}})</span
+        ><span>−{{money(t['devoluciones'])}}</span>
+      </li>
+      <li><span>Entradas de efectivo</span><span>+{{money(t['entradas'])}}</span></li>
+      <li><span>Salidas de efectivo</span><span>−{{money(t['salidas'])}}</span></li>
+    </ul>
+    <div class="sliptotal">
+      <span>Efectivo esperado</span><strong>{{money(t['efectivo_esperado'])}}</strong>
+    </div>
+    <div class="sliptotal">
+      <span>Efectivo contado</span><strong>{{money(t['efectivo_contado'])}}</strong>
+    </div>
+    <div class="sliptotal" [class.short]="+t['diferencia']<0">
+      <span>Diferencia</span><strong>{{diffLabel(t['diferencia'])}}</strong>
+    </div>
+    @if(t['movimientos'].length){
+    <ul class="sliplines sliptax">
+      @for(m of t['movimientos'];track $index){
+      <li>
+        <span
+          >{{m.fecha|date:'shortTime':'-0400'}} · {{m.motivo}} ·
+          {{m.usuario}}</span
+        ><span>{{m.tipo==='entrada'?'+':'−'}}{{money(m.monto)}}</span>
+      </li>
+      }
+    </ul>
+    } @if(t['por_persona'].length>1){
+    <ul class="sliplines sliptax">
+      @for(p of t['por_persona'];track p.nombre){
+      <li>
+        <span>Vendió {{p.nombre}} ({{p.ventas}})</span
+        ><span>{{money(p.total)}}</span>
+      </li>
+      }
+    </ul>
+    } @if(t['nota']){
+    <p class="slipnote">Nota: {{t['nota']}}</p>
+    }
+    <p class="signatures">
+      <span>Entregó</span><span>Recibió</span>
+    </p>
+    <small>Reporte interno de caja. El turno cerrado no se puede modificar.</small>
+  </div>
+  <div class="actions">
+    <button class="primary" (click)="print()">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+        <path [attr.d]="icons['print']" /></svg
+      >Imprimir</button
+    ><button (click)="shiftReport.set(null)">Cerrar</button>
+  </div>
+</section>
+} @if(receipt();as r){
 <div class="scrim" (click)="receipt.set(null)" aria-hidden="true"></div>
 <section class="receipt" role="dialog" aria-label="Recibo de venta">
   <div class="slip">
