@@ -16,6 +16,12 @@ const assert = require("node:assert/strict");
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(process.env.BASE_URL || "http://127.0.0.1:4200");
   await page.screenshot({ path: "outputs/syscol-login.png", fullPage: true });
+  // La hoja de estilos debe cargar (la política de seguridad bloquea scripts dentro del HTML).
+  assert.match(
+    await page.evaluate(() => getComputedStyle(document.body).fontFamily),
+    /Figtree/,
+    "Styles did not load",
+  );
   await page.getByRole("button", { name: "Crear una cuenta de dueño" }).click();
   await page.locator("[name=nombre]").fill("Dueño de prueba");
   await page.locator("[name=colmado]").fill("Colmado La Esquina");

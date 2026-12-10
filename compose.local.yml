@@ -1,0 +1,7 @@
+# SysCol en la computadora del colmado, accesible desde los teléfonos por el WiFi local.
+# Ver docs/OPERACION.md («Instalar en la computadora del colmado»).
+# docker compose -f docker-compose.yml -f compose.local.yml -f compose.backup.yml up -d --build --wait
+services:
+  frontend:
+    ports: !override
+      - '8080:80'
