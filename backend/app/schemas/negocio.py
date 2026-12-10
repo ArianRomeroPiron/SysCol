@@ -114,6 +114,26 @@ class Exchange(Void):
 class Payment(Input):
     referencia: UUID
     monto: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
+    metodo_pago: Literal["efectivo", "tarjeta", "transferencia"] = "efectivo"
+
+
+Positive = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
+
+
+class OpenShift(Input):
+    monto_inicial: Money
+
+
+class CashMove(Input):
+    referencia: UUID
+    tipo: Literal["entrada", "salida"]
+    monto: Positive
+    motivo: str = Field(min_length=3, max_length=200)
+
+
+class CloseShift(Input):
+    efectivo_contado: Money
+    nota: str | None = Field(default=None, max_length=300)
 
 
 class Fiscal(Input):

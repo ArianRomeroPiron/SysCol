@@ -141,6 +141,11 @@ const cajero = `cajero${stamp}@example.com`;
   });
 
   await hu("HU-07", "Vender en efectivo y ver el recibo", async () => {
+    // Sin caja abierta no se cobra.
+    await go("Punto de venta");
+    await page.getByLabel("Efectivo inicial").fill("500");
+    await button("Abrir caja").click();
+    await see("Caja abierta. Ya puedes cobrar.");
     await addToCart(1);
     await sell();
     const receipt = page.getByRole("dialog");
