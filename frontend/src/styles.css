@@ -1056,6 +1056,39 @@ tr.settled td {
   display: flex;
   gap: 8px;
 }
+.payform select {
+  min-height: 38px;
+  width: auto;
+}
+.cashclosed {
+  border: 1px solid var(--action);
+}
+.cashclosed p {
+  margin: 0 0 12px;
+}
+.cashsummary {
+  margin-top: 16px;
+}
+.short {
+  color: var(--danger);
+  font-weight: 700;
+}
+.slipnote {
+  margin: 12px 0 0;
+}
+.signatures {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 40px 0 12px;
+}
+.signatures span {
+  flex: 1;
+  padding-top: 6px;
+  border-top: 1px solid currentColor;
+  text-align: center;
+  font-size: 0.85rem;
+}
 .payform input {
   width: 130px;
   min-height: 38px;

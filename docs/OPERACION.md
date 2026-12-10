@@ -144,6 +144,18 @@ Límites de la opción del dueño:
 - **No llega por correo.** Enviar correos requiere configurar un servicio externo (por ejemplo, Gmail con contraseña de aplicación) y queda fuera por ahora.
 - Si cambias `SECRET_KEY`, los códigos pendientes dejan de servir (y todas las sesiones se cierran).
 
+## Caja por turnos
+
+**Abrir.** Al empezar el día, quien cobra entra a **Caja** (o al aviso del punto de venta), escribe el efectivo que hay en la gaveta y pulsa **Abrir caja**. Sin caja abierta no se puede vender, recibir abonos de fiao ni devolver dinero; los reemplazos de productos dañados sí se registran.
+
+**Una caja por colmado.** Hay una sola caja abierta a la vez, a nombre de quien la abrió. Si el dueño vende mientras el cajero está de turno, la venta entra en la misma caja y el reporte muestra cuánto vendió cada uno. SysCol no maneja dos gavetas separadas al mismo tiempo.
+
+**Entradas y salidas.** Todo efectivo que entre o salga sin ser venta se anota con su motivo: el cambio que se le da al delivery, lo que el delivery trae de vuelta, el pago del hielo o un retiro del dueño. Así el efectivo esperado cuadra.
+
+**Cerrar.** Quien abrió la caja (o el dueño o un administrador, si alguien la dejó abierta) cuenta el efectivo, lo escribe y pulsa **Cerrar caja**. El cajero no ve el efectivo esperado antes de contar (cierre ciego); al cerrar aparece la diferencia («Faltan» o «Sobran») y el reporte para imprimir y firmar. Si falta o sobra dinero, escribe la razón en la nota. Un turno cerrado no se puede modificar.
+
+**Cómo se calcula.** Efectivo esperado = monto inicial + ventas en efectivo + abonos en efectivo + entradas − salidas − dinero devuelto a clientes. Lo cobrado con tarjeta o transferencia aparece en el reporte, pero no cuenta como efectivo. En un cambio pagado con tarjeta o transferencia, lo devuelto se descuenta de ese cobro.
+
 ## Actualizaciones y cuentas antiguas
 
 Revisa la versión, respalda, construye las imágenes y reinicia. No ejecutes varios procesos de migración contra la misma base al mismo tiempo.

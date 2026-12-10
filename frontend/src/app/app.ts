@@ -23,6 +23,14 @@ export class App implements OnDestroy {
   error = signal("");
   notice = signal("");
   registering = false;
+  shift = signal<Row | null>(null);
+  shifts = signal<Row[]>([]);
+  shiftReport = signal<Row | null>(null);
+  openAmount: any = "";
+  cashMove = { tipo: "salida", monto: "" as any, motivo: "" };
+  cashMoveRef = "";
+  closeForm = { efectivo_contado: "" as any, nota: "" };
+  paymentMethods: Record<number, string> = {};
   recovering = false;
   recovery = { email: "", codigo: "", password: "" };
   issuedCode = signal<{ nombre: string; codigo: string; expira: string } | null>(
@@ -101,6 +109,7 @@ export class App implements OnDestroy {
     fiao: "M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4M2 6h4M2 10h4M2 14h4M2 18h4M21.38 5.63a1 1 0 1 0-3-3l-5.02 5a2 2 0 0 0-.5.86l-.84 2.87a.5.5 0 0 0 .62.62l2.87-.84a2 2 0 0 0 .86-.5z",
     historial: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
     reportes: "M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3",
+    caja: "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
     equipo:
       "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M19 8v6M22 11h-6",
     search: "M3 11a8 8 0 1 0 16 0 8 8 0 1 0-16 0M21 21l-4.3-4.3",
@@ -130,6 +139,10 @@ export class App implements OnDestroy {
     ventas: {
       title: "Una nueva venta",
       desc: "Busca el producto, agrégalo a la cuenta y cobra.",
+    },
+    caja: {
+      title: "Caja del turno",
+      desc: "Abre la caja con el efectivo inicial, anota entradas y salidas, y ciérrala contando el efectivo.",
     },
     inventario: {
       title: "Tu inventario",
@@ -168,6 +181,7 @@ export class App implements OnDestroy {
   nav = computed(() => {
     const items = [
       { id: "ventas", label: "Punto de venta", short: "Vender" },
+      { id: "caja", label: "Caja", short: "Caja" },
       { id: "inventario", label: "Inventario", short: "Inventario" },
       { id: "clientes", label: "Clientes", short: "Clientes" },
       { id: "fiao", label: "Fiao y abonos", short: "Fiao" },
@@ -362,6 +376,11 @@ export class App implements OnDestroy {
     this.customer = this.newCustomer();
     this.employee = { nombre: "", email: "", password: "", rol: "cajero" };
     this.issuedCode.set(null);
+    this.shift.set(null);
+    this.shifts.set([]);
+    this.shiftReport.set(null);
+    this.openAmount = "";
+    this.closeForm = { efectivo_contado: "", nota: "" };
     this.customerId = null;
     this.paymentValues = {};
     this.paymentRefs = {};
@@ -398,7 +417,11 @@ export class App implements OnDestroy {
   }
   async load() {
     const query = "?offset=" + this.offset + "&limit=" + this.pageSize;
+    this.shift.set(await this.api("/caja/actual"));
     switch (this.tab()) {
+      case "caja":
+        this.shifts.set(await this.api("/caja/turnos?limit=30"));
+        break;
       case "ventas":
       case "inventario":
         this.products.set(
@@ -847,8 +870,10 @@ export class App implements OnDestroy {
       await this.api("/deudas/" + id + "/abonos", "POST", {
         referencia: this.paymentRefs[id],
         monto: this.paymentValues[id],
+        metodo_pago: this.paymentMethods[id] || "efectivo",
       });
       delete this.paymentRefs[id];
+      delete this.paymentMethods[id];
       delete this.paymentValues[id];
       await this.load();
       this.notice.set("Abono registrado.");
@@ -868,6 +893,62 @@ export class App implements OnDestroy {
       await this.load();
       this.notice.set("Empleado creado.");
     });
+  }
+  async openCash() {
+    await this.run(async () => {
+      this.shift.set(
+        await this.api("/caja/abrir", "POST", {
+          monto_inicial: this.openAmount || 0,
+        }),
+      );
+      this.openAmount = "";
+      this.notice.set("Caja abierta. Ya puedes cobrar.");
+    });
+  }
+  async saveCashMove() {
+    await this.run(async () => {
+      this.cashMoveRef ||= this.uuid();
+      await this.api("/caja/movimientos", "POST", {
+        ...this.cashMove,
+        referencia: this.cashMoveRef,
+      });
+      this.cashMoveRef = "";
+      this.cashMove = { tipo: "salida", monto: "", motivo: "" };
+      await this.load();
+      this.notice.set("Movimiento registrado.");
+    });
+  }
+  canClose(s: Row) {
+    return s["usuario_id"] === this.user()?.["id"] || this.isManager();
+  }
+  async closeCash() {
+    const s = this.shift();
+    if (!s || !confirm("¿Cerrar la caja? Un turno cerrado no se puede modificar."))
+      return;
+    await this.run(async () => {
+      const report = await this.api(
+        "/caja/turnos/" + s["id"] + "/cerrar",
+        "POST",
+        {
+          efectivo_contado: this.closeForm.efectivo_contado,
+          nota: this.closeForm.nota.trim() || null,
+        },
+      );
+      this.closeForm = { efectivo_contado: "", nota: "" };
+      await this.load();
+      this.shiftReport.set(report);
+    });
+  }
+  async showShift(id: number) {
+    await this.run(async () =>
+      this.shiftReport.set(await this.api("/caja/turnos/" + id)),
+    );
+  }
+  diffLabel(value: any) {
+    const v = Math.round(Number(value || 0) * 100) / 100;
+    if (v < 0) return "Faltan " + this.money(-v);
+    if (v > 0) return "Sobran " + this.money(v);
+    return "Cuadra exacto";
   }
   async resetCode(e: Row) {
     await this.run(async () => {

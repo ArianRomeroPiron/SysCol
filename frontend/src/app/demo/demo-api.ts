@@ -17,9 +17,12 @@ interface Db {
   ventas: Row[];
   deudas: Row[];
   abonos: Row[];
+  turnos: Row[];
+  movimientos_caja: Row[];
 }
 
-const KEY = "syscol-demo-v2";
+// v3: caja por turnos; los datos guardados de versiones anteriores se reemplazan por los de ejemplo.
+const KEY = "syscol-demo-v3";
 const DR_OFFSET = "-04:00";
 const LIMITE_FACTURADOR_GRATUITO = 150;
 const PASOS_FE = ["rnc", "oficina_virtual", "solicitud", "certificado", "modalidad", "pruebas"];
@@ -198,7 +201,14 @@ function validCustomer(data: Row) {
   };
 }
 
-function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOString()) {
+/** Turno abierto del colmado; sin él no se cobra ni se devuelve dinero. */
+function openShift(db: Db, user: Row, required = true) {
+  const shift = db.turnos.find((t) => t["colmado_id"] === user["colmado_id"] && !t["cerrado"]);
+  if (!shift && required) fail(409, "Abre la caja antes de cobrar o devolver dinero");
+  return shift ?? null;
+}
+
+function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOString(), cash = true) {
   const ref = String(data["referencia"] ?? "");
   const existing = db.ventas.find(
     (v) => v["colmado_id"] === user["colmado_id"] && v["referencia"] === ref,
@@ -212,6 +222,7 @@ function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOStri
   const ids = items.map((x) => Number(x["id_producto"]));
   if (new Set(ids).size !== ids.length)
     fail(422, "Agrupa las cantidades del mismo producto");
+  const shift = cash ? openShift(db, user) : null;
   const client = data["id_cliente"]
     ? owned(db, "clientes", data["id_cliente"], user)
     : null;
@@ -259,6 +270,7 @@ function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOStri
       itbis: money(d.itbis),
     })),
   };
+  (venta as Row)["turno_id"] = shift?.["id"] ?? null;
   db.ventas.push(venta);
   if (metodo === "fiao") {
     client!["saldo"] = money(cents(client!["saldo"]) + total);
@@ -292,6 +304,8 @@ function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) 
   const motivo = String(data["motivo"] ?? "").trim();
   if (motivo.length < 3 || motivo.length > 200) fail(422, "Escribe el motivo (mínimo 3 letras).");
   if (venta["anulada"]) fail(409, "La venta ya está anulada");
+  // Un reemplazo no mueve dinero: se registra aunque la caja esté cerrada.
+  const shift = openShift(db, user, tipo !== "reemplazo");
   // Un reemplazo entrega otra unidad igual sin cobrar; lo dañado no vuelve al inventario.
   const damaged = tipo === "reemplazo" || !!data["danado"];
   const previous: Row[] = (venta["devoluciones"] ?? [])
@@ -370,13 +384,14 @@ function registerRefund(db: Db, user: Row, id: number, data: Row, tipo: string) 
     reembolso: money(reembolso),
     danado: damaged,
     detalles,
+    turno_id: shift?.["id"] ?? null,
   };
   venta["devoluciones"] = [...(venta["devoluciones"] ?? []), record];
   if (tipo === "anulacion") venta["anulada"] = true;
   return record;
 }
 
-function registerPayment(db: Db, user: Row, id: number, data: Row, fecha = new Date().toISOString()) {
+function registerPayment(db: Db, user: Row, id: number, data: Row, fecha = new Date().toISOString(), cash = true) {
   const ref = String(data["referencia"] ?? "");
   const existing = db.abonos.find(
     (a) => a["colmado_id"] === user["colmado_id"] && a["referencia"] === ref,
@@ -384,6 +399,9 @@ function registerPayment(db: Db, user: Row, id: number, data: Row, fecha = new D
   if (existing) return existing;
   const monto = cents(data["monto"]);
   if (!(monto > 0)) fail(422, "Escribe un monto mayor que cero.");
+  const metodo = data["metodo_pago"] ?? "efectivo";
+  if (!["efectivo", "tarjeta", "transferencia"].includes(metodo)) fail(422, "Método de pago no válido.");
+  const shift = cash ? openShift(db, user) : null;
   const debt = owned(db, "deudas", id, user);
   if (cents(debt["saldo_pendiente"]) < monto)
     fail(409, "El abono supera el saldo pendiente");
@@ -398,9 +416,74 @@ function registerPayment(db: Db, user: Row, id: number, data: Row, fecha = new D
     referencia: ref,
     usuario_id: user["id"],
     fecha,
+    metodo_pago: metodo,
+    turno_id: shift?.["id"] ?? null,
   };
   db.abonos.push(abono);
   return abono;
+}
+
+/** Igual que el servidor: totales del turno a partir de lo registrado en él. */
+function shiftSummary(db: Db, shift: Row) {
+  const names = new Map(db.usuarios.map((u) => [u["id"], u["nombre"]]));
+  const sales = db.ventas.filter((v) => v["turno_id"] === shift["id"]);
+  const ventas: Row = { efectivo: 0, tarjeta: 0, transferencia: 0, fiao: 0 };
+  const people = new Map<number, Row>();
+  for (const v of sales) {
+    ventas[v["metodo_pago"]] += cents(v["total"]);
+    const p = people.get(v["usuario_id"]) ?? { nombre: names.get(v["usuario_id"]) ?? "?", ventas: 0, total: 0 };
+    p["ventas"] += 1;
+    p["total"] += cents(v["total"]);
+    people.set(v["usuario_id"], p);
+  }
+  const abonos: Row = { efectivo: 0, tarjeta: 0, transferencia: 0 };
+  for (const a of db.abonos.filter((x) => x["turno_id"] === shift["id"])) abonos[a["metodo_pago"] ?? "efectivo"] += cents(a["monto"]);
+  const refunds = db.ventas
+    .flatMap((v) => v["devoluciones"] ?? [])
+    .filter((r: Row) => r["turno_id"] === shift["id"] && r["tipo"] !== "reemplazo");
+  let back = 0;
+  for (const r of refunds) {
+    let amount = cents(r["reembolso"]);
+    const nueva = sales.find((v) => v["id"] === r["id_venta_nueva"]);
+    // En un cambio pagado con tarjeta o transferencia lo devuelto se descuenta de ese cobro.
+    if (r["tipo"] === "cambio" && nueva && ["tarjeta", "transferencia"].includes(nueva["metodo_pago"])) {
+      const offset = Math.min(amount, cents(nueva["total"]));
+      ventas[nueva["metodo_pago"]] -= offset;
+      amount -= offset;
+    }
+    back += amount;
+  }
+  const moves = db.movimientos_caja
+    .filter((m) => m["turno_id"] === shift["id"])
+    .map((m): Row => ({ ...m, usuario: names.get(m["usuario_id"]) ?? "?" }));
+  const sum = (tipo: string) => moves.filter((m) => m["tipo"] === tipo).reduce((t, m) => t + cents(m["monto"]), 0);
+  const expected = cents(shift["monto_inicial"]) + ventas["efectivo"] + abonos["efectivo"] + sum("entrada") - sum("salida") - back;
+  const toMoney = (o: Row) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, money(v as number)]));
+  return {
+    ventas: toMoney(ventas),
+    cantidad_ventas: sales.length,
+    abonos: toMoney(abonos),
+    devoluciones: money(back),
+    cantidad_devoluciones: refunds.length,
+    entradas: money(sum("entrada")),
+    salidas: money(sum("salida")),
+    efectivo_esperado: money(expected),
+    por_persona: [...people.values()].map((p) => ({ ...p, total: money(p["total"]) })),
+    movimientos: moves,
+  };
+}
+
+function shiftOut(db: Db, shift: Row, user: Row) {
+  const name = (id: number) => db.usuarios.find((u) => u["id"] === id)?.["nombre"] ?? "?";
+  const out = {
+    ...shift,
+    responsable: name(shift["usuario_id"]),
+    cerrado_por: shift["cerrado_por"] ? name(shift["cerrado_por"]) : null,
+  };
+  const data = shiftSummary(db, shift);
+  // Cierre ciego: el cajero no ve el efectivo esperado hasta cerrar.
+  if (!shift["cerrado"] && !["dueno", "admin"].includes(user["rol"])) return { ...out, movimientos: data.movimientos };
+  return { ...out, ...data, ...(shift["cerrado"] ? { efectivo_esperado: shift["efectivo_esperado"] } : {}) };
 }
 
 // ---------- Rutas ----------
@@ -639,6 +722,92 @@ async function route(
     return [200, pageOf(mine(db.deudas).sort(byIdDesc), params)];
   if (seg[0] === "deudas" && seg[2] === "abonos" && method === "POST")
     return [201, registerPayment(db, user!, Number(seg[1]), body ?? {})];
+  // Caja por turnos
+  if (seg[0] === "caja") {
+    const isManager = ["dueno", "admin"].includes(user!["rol"]);
+    if (path === "/caja/actual" && method === "GET") {
+      const shift = openShift(db, user!, false);
+      return [200, shift ? shiftOut(db, shift, user!) : null];
+    }
+    if (path === "/caja/abrir" && method === "POST") {
+      const open = openShift(db, user!, false);
+      if (open) fail(409, "La caja ya está abierta por " + db.usuarios.find((u) => u["id"] === open["usuario_id"])?.["nombre"]);
+      const inicial = cents(body?.monto_inicial ?? 0);
+      if (!(inicial >= 0)) fail(422, "Escribe el efectivo inicial.");
+      const shift = {
+        id: nextId(db),
+        colmado_id: user!["colmado_id"],
+        usuario_id: user!["id"],
+        abierto: new Date().toISOString(),
+        monto_inicial: money(inicial),
+        cerrado: null,
+        cerrado_por: null,
+        efectivo_esperado: null,
+        efectivo_contado: null,
+        diferencia: null,
+        nota: null,
+      };
+      db.turnos.push(shift);
+      return [201, shiftOut(db, shift, user!)];
+    }
+    if (path === "/caja/movimientos" && method === "POST") {
+      const ref = String(body?.referencia ?? "");
+      const existing = mine(db.movimientos_caja).find((m) => m["referencia"] === ref);
+      if (existing) return [201, existing];
+      const monto = cents(body?.monto);
+      const motivo = String(body?.motivo ?? "").trim();
+      if (!["entrada", "salida"].includes(body?.tipo)) fail(422, "Tipo no válido.");
+      if (!(monto > 0)) fail(422, "Escribe un monto mayor que cero.");
+      if (motivo.length < 3 || motivo.length > 200) fail(422, "Escribe el motivo (mínimo 3 letras).");
+      const shift = openShift(db, user!);
+      const move = {
+        id: nextId(db),
+        colmado_id: user!["colmado_id"],
+        turno_id: shift!["id"],
+        usuario_id: user!["id"],
+        referencia: ref,
+        tipo: body.tipo,
+        monto: money(monto),
+        motivo,
+        fecha: new Date().toISOString(),
+      };
+      db.movimientos_caja.push(move);
+      return [201, move];
+    }
+    if (path === "/caja/turnos" && method === "GET")
+      return [
+        200,
+        pageOf(
+          mine(db.turnos)
+            .filter((t) => t["cerrado"] && (isManager || t["usuario_id"] === user!["id"]))
+            .sort(byIdDesc)
+            .map((t) => shiftOut(db, t, user!)),
+          params,
+        ),
+      ];
+    if (seg[1] === "turnos" && seg[2]) {
+      const shift = owned(db, "turnos", Number(seg[2]), user!);
+      if (shift["usuario_id"] !== user!["id"] && !isManager) fail(404, "Registro no encontrado");
+      if (method === "GET" && !seg[3]) return [200, shiftOut(db, shift, user!)];
+      if (method === "POST" && seg[3] === "cerrar") {
+        if (shift["cerrado"]) fail(409, "Este turno ya está cerrado y no se puede modificar");
+        if (shift["usuario_id"] !== user!["id"] && !isManager)
+          fail(403, "Solo quien abrió la caja o un administrador puede cerrarla");
+        const counted = cents(body?.efectivo_contado);
+        if (!(counted >= 0)) fail(422, "Escribe el efectivo contado.");
+        const expected = cents(shiftSummary(db, shift).efectivo_esperado);
+        Object.assign(shift, {
+          efectivo_esperado: money(expected),
+          efectivo_contado: money(counted),
+          diferencia: money(counted - expected),
+          nota: String(body?.nota ?? "").trim().slice(0, 300) || null,
+          cerrado: new Date().toISOString(),
+          cerrado_por: user!["id"],
+        });
+        return [200, shiftOut(db, shift, user!)];
+      }
+    }
+  }
   if (path === "/abonos" && method === "GET")
     return [200, pageOf(mine(db.abonos).sort(byIdDesc), params)];
 
@@ -876,6 +1045,8 @@ async function seed(): Promise<Db> {
     ventas: [],
     deudas: [],
     abonos: [],
+    turnos: [],
+    movimientos_caja: [],
   };
   const store: Row = {
     id: nextId(db),
@@ -1013,11 +1184,26 @@ async function seed(): Promise<Db> {
         detalles: items.map(([name, cantidad]) => ({ id_producto: pid(name), cantidad })),
       },
       at(daysAgo, hour),
+      false,
     );
 
   // Algunos abonos: uno salda la deuda de José, otro abona parte de Marta.
   const debtOf = (name: string) => db.deudas.filter((d) => d["id_cliente"] === cid(name));
-  registerPayment(db, owner, debtOf("José Núñez")[0]["id"], { referencia: crypto.randomUUID(), monto: debtOf("José Núñez")[0]["monto_total"] }, at(1, 12));
-  registerPayment(db, owner, debtOf("Doña Marta Rodríguez")[0]["id"], { referencia: crypto.randomUUID(), monto: 500 }, at(0, 10));
+  registerPayment(db, owner, debtOf("José Núñez")[0]["id"], { referencia: crypto.randomUUID(), monto: debtOf("José Núñez")[0]["monto_total"] }, at(1, 12), false);
+  registerPayment(db, owner, debtOf("Doña Marta Rodríguez")[0]["id"], { referencia: crypto.randomUUID(), monto: 500 }, at(0, 10), false);
+  // La demo empieza con la caja abierta para poder vender enseguida.
+  db.turnos.push({
+    id: nextId(db),
+    colmado_id: store["id"],
+    usuario_id: owner["id"],
+    abierto: at(0, 7),
+    monto_inicial: 2000,
+    cerrado: null,
+    cerrado_por: null,
+    efectivo_esperado: null,
+    efectivo_contado: null,
+    diferencia: null,
+    nota: null,
+  });
   return db;
 }

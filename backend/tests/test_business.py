@@ -11,7 +11,10 @@ def account(api, email="owner@example.com"):
     token = api.post("/auth/login", data={"username": email, "password": "correct-horse-123"}).json()[
         "access_token"
     ]
-    return {"Authorization": "Bearer " + token}
+    headers = {"Authorization": "Bearer " + token}
+    # Sin caja abierta no se puede cobrar; las pruebas de negocio parten con una abierta.
+    assert api.post("/caja/abrir", headers=headers, json={"monto_inicial": 0}).status_code == 201
+    return headers
 
 
 def setup(api, headers):

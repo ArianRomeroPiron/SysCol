@@ -9,7 +9,9 @@ from app.models.negocio import (
     Deuda,
     Devolucion,
     Movimiento,
+    MovimientoCaja,
     Producto,
+    Turno,
     Venta,
 )
 from app.models.usuario import CodigoAcceso, Usuario
@@ -26,7 +28,9 @@ __all__ = [
     "Deuda",
     "Devolucion",
     "Movimiento",
+    "MovimientoCaja",
     "Producto",
+    "Turno",
     "Usuario",
     "Venta",
 ]
