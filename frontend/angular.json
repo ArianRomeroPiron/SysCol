@@ -13,7 +13,12 @@
             "index": "src/index.html",
             "tsConfig": "tsconfig.json",
             "styles": ["@fontsource-variable/figtree/wght.css", "src/styles.css"],
-            "outputPath": "dist/syscol"
+            "outputPath": "dist/syscol",
+            "optimization": {
+              "scripts": true,
+              "fonts": true,
+              "styles": { "minify": true, "inlineCritical": false }
+            }
           },
           "configurations": {
             "production": {
