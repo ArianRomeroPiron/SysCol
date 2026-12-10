@@ -50,6 +50,53 @@
   </section>
   <section class="login">
     <div class="logincard">
+      @if(recovering){
+      <h2>Pon una contraseña nueva</h2>
+      <p>
+        Pide un código al dueño del colmado. Si eres el dueño, genéralo en el
+        equipo donde está instalado SysCol.
+      </p>
+      <form (ngSubmit)="resetPassword()">
+        <label
+          >Correo electrónico<input
+            name="remail"
+            type="email"
+            [(ngModel)]="recovery.email"
+            required
+            autocomplete="username"
+        /></label>
+        <label
+          >Código<input
+            name="codigo"
+            [(ngModel)]="recovery.codigo"
+            required
+            minlength="10"
+            maxlength="20"
+            autocomplete="one-time-code"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="ABCD-EFGH-JK"
+        /></label>
+        <label
+          >Contraseña nueva<input
+            name="rpassword"
+            type="password"
+            [(ngModel)]="recovery.password"
+            required
+            minlength="12"
+            maxlength="128"
+            autocomplete="new-password"
+        /></label>
+        <small
+          >Usa al menos 12 caracteres. Al guardarla se cierran las sesiones
+          abiertas en otros equipos.</small
+        >
+        <button class="primary big" [disabled]="busy()">
+          {{busy()?'Un momento…':'Guardar y volver a entrar'}}
+        </button>
+      </form>
+      <button class="text" (click)="recovering=false">Volver a entrar</button>
+      } @else {
       <h2>
         {{registering?'Abre tu colmado digital':'Vamos a trabajar'}}
       </h2>
@@ -123,9 +170,18 @@
           </svg>
         </button>
       </form>
-      <button class="text" (click)="registering=!registering">
-        {{registering?'Ya tengo una cuenta':'Crear una cuenta de dueño'}}
-      </button>
+      <div class="loginlinks">
+        @if(!registering){<button
+          class="text"
+          (click)="recovering=true;recovery.email=credentials.email"
+        >
+          ¿Olvidaste tu contraseña?</button
+        >}
+        <button class="text" (click)="registering=!registering">
+          {{registering?'Ya tengo una cuenta':'Crear una cuenta de dueño'}}
+        </button>
+      </div>
+      }
     </div>
   </section>
 </main>
@@ -1303,6 +1359,17 @@
       </section>
       <section class="panel">
         <h2>Personas con acceso</h2>
+        @if(issuedCode();as c){
+        <div class="codebox" role="status">
+          <strong>Código para {{c.nombre}}</strong>
+          <code>{{c.codigo}}</code>
+          <p>
+            Díctaselo. Vence a las {{c.expira}} y sirve una sola vez: en la
+            entrada pulsa «¿Olvidaste tu contraseña?».
+          </p>
+          <button class="subtle" (click)="issuedCode.set(null)">Listo</button>
+        </div>
+        }
         <ul class="ledger">
           @for(e of employees();track e['id']){
           <li [class.off]="!e['esta_activo']">
@@ -1316,12 +1383,20 @@
                   {{e['esta_activo']?'Activo':'Inactivo'}}</span
                 ></span
               ></span
-            >@if(e['rol']!=='dueno'){<button
-              class="subtle"
-              [disabled]="busy()"
-              (click)="toggle(e)"
-            >
-              {{e['esta_activo']?'Desactivar':'Activar'}}</button
+            >@if(e['rol']!=='dueno'){<span class="rowactions"
+              >@if(e['esta_activo']){<button
+                class="subtle"
+                [disabled]="busy()"
+                (click)="resetCode(e)"
+              >
+                Restablecer contraseña</button
+              >}<button
+                class="subtle"
+                [disabled]="busy()"
+                (click)="toggle(e)"
+              >
+                {{e['esta_activo']?'Desactivar':'Activar'}}</button
+              ></span
             >}
           </li>
           }
