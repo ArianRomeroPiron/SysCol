@@ -28,6 +28,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         raise credenciales_invalidas from None
 
     usuario = db.query(Usuario).filter(Usuario.email == email).first()
-    if usuario is None or not usuario.esta_activo:
+    # Un token sin "ver" es de antes de esta versión: vale mientras no se cambie la contraseña.
+    if usuario is None or not usuario.esta_activo or payload.get("ver", 0) != usuario.token_version:
         raise credenciales_invalidas
     return usuario

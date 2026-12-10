@@ -23,6 +23,11 @@ export class App implements OnDestroy {
   error = signal("");
   notice = signal("");
   registering = false;
+  recovering = false;
+  recovery = { email: "", codigo: "", password: "" };
+  issuedCode = signal<{ nombre: string; codigo: string; expira: string } | null>(
+    null,
+  );
   /** Versión de prueba: la API y los datos viven en este navegador. */
   readonly demo = DEMO;
   credentials = { nombre: "", colmado: "", email: "", password: "" };
@@ -312,6 +317,15 @@ export class App implements OnDestroy {
       this.startAutoRefresh();
     });
   }
+  async resetPassword() {
+    await this.run(async () => {
+      const result = await this.api("/auth/restablecer", "POST", this.recovery);
+      this.credentials.email = this.recovery.email;
+      this.recovery = { email: "", codigo: "", password: "" };
+      this.recovering = false;
+      this.notice.set(result.detail);
+    });
+  }
   async useDemoAccount() {
     this.registering = false;
     this.credentials.email = DEMO_EMAIL;
@@ -347,6 +361,7 @@ export class App implements OnDestroy {
     this.product = this.newProduct();
     this.customer = this.newCustomer();
     this.employee = { nombre: "", email: "", password: "", rol: "cajero" };
+    this.issuedCode.set(null);
     this.customerId = null;
     this.paymentValues = {};
     this.paymentRefs = {};
@@ -852,6 +867,17 @@ export class App implements OnDestroy {
       this.employee = { nombre: "", email: "", password: "", rol: "cajero" };
       await this.load();
       this.notice.set("Empleado creado.");
+    });
+  }
+  async resetCode(e: Row) {
+    await this.run(async () => {
+      const r = await this.api("/auth/usuarios/" + e["id"] + "/codigo", "POST");
+      const expira = new Intl.DateTimeFormat("es-DO", {
+        timeZone: "America/Santo_Domingo",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(r.expira));
+      this.issuedCode.set({ nombre: e["nombre"], codigo: r.codigo, expira });
     });
   }
   async toggle(e: Row) {

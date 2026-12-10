@@ -117,6 +117,33 @@ Para trabajar con el archivo sin cifrar (por ejemplo para un técnico), `ops/bac
 
 No uses `docker compose down -v` en producción: elimina el volumen de datos.
 
+## Recuperar el acceso
+
+**Empleados.** El dueño entra a **Mi equipo** y pulsa **Restablecer contraseña** junto al empleado. SysCol muestra un código como `ABCD-EFGH-JK`; el dueño se lo dicta y el empleado, en la pantalla de entrada, pulsa **¿Olvidaste tu contraseña?**, escribe su correo, el código y una contraseña nueva. El dueño nunca conoce la contraseña nueva.
+
+**Dueño.** Sin correo ni servicios externos: en el equipo donde está instalado SysCol, abre PowerShell (Windows) o una terminal (Linux, con `sudo` delante) en la carpeta del proyecto y ejecuta:
+
+```
+docker compose exec backend python -m app.recuperar dueno@correo.com
+```
+
+Muestra un código; luego se sigue el mismo paso de **¿Olvidaste tu contraseña?**.
+
+Reglas de los códigos:
+
+- Vencen a los **30 minutos** y sirven **una sola vez**. Generar uno nuevo anula el anterior.
+- Tras **5 intentos fallidos** el código se anula; hay que pedir otro.
+- Al poner la contraseña nueva se **cierran todas las sesiones** abiertas de esa persona en cualquier equipo.
+- La pantalla responde siempre «Código inválido o vencido», exista o no el correo, para no revelar qué cuentas existen. Además, el proxy permite pocos intentos por minuto.
+- En la base solo se guarda una huella (HMAC con `SECRET_KEY`), no el código.
+
+Límites de la opción del dueño:
+
+- **Hace falta acceso al equipo o servidor** donde corre SysCol. Desde el celular solo no se puede.
+- **Quien controle ese equipo puede tomar cualquier cuenta.** Protege la computadora con contraseña de Windows o Linux y no compartas la sesión.
+- **No llega por correo.** Enviar correos requiere configurar un servicio externo (por ejemplo, Gmail con contraseña de aplicación) y queda fuera por ahora.
+- Si cambias `SECRET_KEY`, los códigos pendientes dejan de servir (y todas las sesiones se cierran).
+
 ## Actualizaciones y cuentas antiguas
 
 Revisa la versión, respalda, construye las imágenes y reinicia. No ejecutes varios procesos de migración contra la misma base al mismo tiempo.

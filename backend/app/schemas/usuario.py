@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -22,3 +24,8 @@ class UsuarioOut(UsuarioBase):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class CodigoOut(BaseModel):
+    codigo: str
+    expira: datetime
