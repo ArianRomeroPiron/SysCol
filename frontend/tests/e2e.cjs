@@ -61,6 +61,10 @@ const assert = require("node:assert/strict");
   await page
     .getByRole("button", { name: "Punto de venta", exact: true })
     .click();
+  // Sin caja abierta no se cobra: se abre con el efectivo inicial.
+  await page.getByLabel("Efectivo inicial").fill("1000");
+  await page.getByRole("button", { name: "Abrir caja", exact: true }).click();
+  await page.getByText("Caja abierta. Ya puedes cobrar.").waitFor();
   await page.getByRole("button", { name: "Agregar", exact: true }).click();
   await page.getByRole("button", { name: "Agregar", exact: true }).click();
   await page
@@ -80,6 +84,23 @@ const assert = require("node:assert/strict");
   await page.getByRole("button", { name: "Abonar", exact: true }).click();
   await page.getByText("Abono registrado.", { exact: false }).waitFor();
   await page.screenshot({ path: "outputs/syscol-fiao.png", fullPage: true });
+  // Caja: salida de efectivo, cierre ciego y reporte. Esperado 1000 + 21 − 50 = 971.
+  await page.getByRole("button", { name: "Caja", exact: true }).click();
+  await page.getByRole("heading", { name: "Caja abierta" }).waitFor();
+  await page.locator("[name=mmonto]").fill("50");
+  await page.locator("[name=mmotivo]").fill("Pago del hielo");
+  await page.getByRole("button", { name: "Registrar", exact: true }).click();
+  await page.getByText("Movimiento registrado.").waitFor();
+  await page.locator("[name=contado]").fill("970");
+  await page.locator("[name=nota]").fill("Faltó RD$1 del cambio");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Cerrar caja", exact: true }).click();
+  const report = page.getByRole("dialog", { name: "Reporte de cierre de caja" });
+  await report.getByText("Faltan RD$1.00").waitFor();
+  await report.getByText("RD$971.00").waitFor();
+  await page.screenshot({ path: "outputs/syscol-caja.png", fullPage: true });
+  await report.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await page.getByRole("heading", { name: "Abrir caja" }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "outputs/syscol-mobile.png", fullPage: true });
   assert(
@@ -90,7 +111,7 @@ const assert = require("node:assert/strict");
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Browser checks passed: registration, category, product, stock, customer, credit sale, payment, mobile layout.",
+    "Browser checks passed: registration, category, product, stock, cash drawer open, customer, credit sale, payment, cash close report, mobile layout.",
   );
   await browser.close();
 })().catch((e) => {

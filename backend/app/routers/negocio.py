@@ -23,6 +23,7 @@ from app.models import (
     Devolucion,
     Movimiento,
     Producto,
+    Turno,
     Usuario,
     Venta,
 )
@@ -54,6 +55,16 @@ def owned(db, cls, id, user, lock=False):
     if obj is None:
         raise HTTPException(404, "Registro no encontrado")
     return obj
+
+
+def open_shift(db, user, required=True):
+    """Turno abierto del colmado, bloqueado hasta el commit para que nadie lo cierre a mitad de un cobro."""
+    shift = db.scalar(
+        select(Turno).where(Turno.colmado_id == user.colmado_id, Turno.cerrado.is_(None)).with_for_update()
+    )
+    if shift is None and required:
+        raise HTTPException(409, "Abre la caja antes de cobrar o devolver dinero")
+    return shift
 
 
 _ACCENTS = {
@@ -284,6 +295,7 @@ def create_sale(data, user, db):
     ids = [x.id_producto for x in data.detalles]
     if len(ids) != len(set(ids)):
         raise HTTPException(422, "Agrupa las cantidades del mismo producto")
+    shift = open_shift(db, user)
     client = owned(db, Cliente, data.id_cliente, user, lock=True) if data.id_cliente else None
     if data.metodo_pago == "fiao" and not client:
         raise HTTPException(422, "El fiao requiere un cliente")
@@ -345,6 +357,7 @@ def create_sale(data, user, db):
         total=total,
         metodo_pago=data.metodo_pago,
         detalles=details,
+        turno_id=shift.id,
     )
     db.add(obj)
     db.flush()
@@ -468,6 +481,8 @@ def register_refund(id, data, tipo, user, db):
         return existing
     if wanted is not None and len({x[0] for x in wanted}) != len(wanted):
         raise HTTPException(422, "Agrupa las cantidades del mismo producto")
+    # Un reemplazo no mueve dinero: se registra aunque la caja esté cerrada.
+    shift = open_shift(db, user, required=tipo != "reemplazo")
     sale = owned(db, Venta, id, user, lock=True)
     if sale.anulada:
         raise HTTPException(409, "La venta ya está anulada")
@@ -563,6 +578,7 @@ def register_refund(id, data, tipo, user, db):
         reembolso=refunded,
         danado=damaged,
         detalles=details,
+        turno_id=shift.id if shift else None,
     )
     db.add(obj)
     if tipo == "anulacion":
@@ -637,9 +653,10 @@ def pay(id: int, data: Payment, user: Usuario = Depends(get_current_user), db: S
         select(Abono).where(Abono.colmado_id == user.colmado_id, Abono.referencia == str(data.referencia))
     )
     if existing:
-        if existing.id_deuda != id or existing.monto != data.monto:
+        if existing.id_deuda != id or existing.monto != data.monto or existing.metodo_pago != data.metodo_pago:
             raise HTTPException(409, "Referencia utilizada para otro abono")
         return existing
+    shift = open_shift(db, user)
     debt = owned(db, Deuda, id, user)
     client = owned(db, Cliente, debt.id_cliente, user, lock=True)
     debt = owned(db, Deuda, id, user, lock=True)
@@ -657,6 +674,8 @@ def pay(id: int, data: Payment, user: Usuario = Depends(get_current_user), db: S
         monto=data.monto,
         referencia=str(data.referencia),
         usuario_id=user.id,
+        metodo_pago=data.metodo_pago,
+        turno_id=shift.id,
     )
     db.add(obj)
     db.commit()

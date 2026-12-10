@@ -95,6 +95,8 @@ class Venta(Base):
     total = Column(Numeric(14, 2), nullable=False)
     metodo_pago = Column(String(20), nullable=False)
     anulada = Column(Boolean, nullable=False, server_default=false(), default=False)
+    # Nulo en ventas anteriores a la caja por turnos.
+    turno_id = Column(Integer, ForeignKey("turnos.id"), nullable=True, index=True)
     detalles = relationship("DetalleVenta", cascade="all, delete-orphan", lazy="selectin")
     devoluciones = relationship(
         "Devolucion", lazy="selectin", order_by="Devolucion.id", foreign_keys="Devolucion.id_venta"
@@ -136,6 +138,7 @@ class Devolucion(Base):
     id_venta_nueva = Column(Integer, ForeignKey("ventas.id"), nullable=True)
     # Lo devuelto estaba dañado y no volvió al inventario.
     danado = Column(Boolean, nullable=False, server_default=false(), default=False)
+    turno_id = Column(Integer, ForeignKey("turnos.id"), nullable=True, index=True)
     detalles = relationship("DetalleDevolucion", cascade="all, delete-orphan", lazy="selectin")
 
 
@@ -173,6 +176,41 @@ class Abono(Base):
     usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
     monto = Column(Numeric(14, 2), nullable=False)
     referencia = Column(String(80), nullable=False)
+    fecha = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    metodo_pago = Column(String(20), nullable=False, server_default="efectivo", default="efectivo")
+    turno_id = Column(Integer, ForeignKey("turnos.id"), nullable=True, index=True)
+
+
+class Turno(Base):
+    """Turno de la caja del colmado: solo uno abierto a la vez. Cerrado no se modifica."""
+
+    __tablename__ = "turnos"
+    id = Column(Integer, primary_key=True)
+    colmado_id = Column(Integer, ForeignKey("colmados.id"), nullable=False, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)  # responsable
+    abierto = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    monto_inicial = Column(Numeric(14, 2), nullable=False)
+    cerrado = Column(DateTime(timezone=True), nullable=True)
+    cerrado_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    efectivo_esperado = Column(Numeric(14, 2), nullable=True)
+    efectivo_contado = Column(Numeric(14, 2), nullable=True)
+    diferencia = Column(Numeric(14, 2), nullable=True)
+    nota = Column(String(300), nullable=True)
+
+
+class MovimientoCaja(Base):
+    """Entrada o salida de efectivo que no es una venta (cambio, pago a un suplidor, delivery)."""
+
+    __tablename__ = "movimientos_caja"
+    __table_args__ = (UniqueConstraint("colmado_id", "referencia"),)
+    id = Column(Integer, primary_key=True)
+    colmado_id = Column(Integer, ForeignKey("colmados.id"), nullable=False, index=True)
+    turno_id = Column(Integer, ForeignKey("turnos.id"), nullable=False, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    referencia = Column(String(80), nullable=False)
+    tipo = Column(String(10), nullable=False)  # entrada | salida
+    monto = Column(Numeric(14, 2), nullable=False)
+    motivo = Column(String(200), nullable=False)
     fecha = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
