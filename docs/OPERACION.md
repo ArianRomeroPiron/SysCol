@@ -1,8 +1,72 @@
 # Operación de SysCol
 
+## Instalar en la computadora del colmado
+
+Así SysCol funciona **sin internet**: el servidor y los datos están en una PC del colmado, y los teléfonos del cajero entran por el WiFi del colmado. El router solo necesita estar encendido; no hace falta internet para vender, cobrar fiao ni cerrar la caja. Sin internet no funcionan los recordatorios automáticos por WhatsApp ni la subida a OneDrive (se ponen al día cuando vuelve la conexión), y desde fuera del colmado no se puede ver el negocio.
+
+**La PC.** Windows 10 u 11 con 8 GB de RAM o más, conectada al router (mejor por cable). Debe quedarse encendida mientras el colmado esté abierto.
+
+### 1. Instalar (una sola vez)
+
+1. Instala [Docker Desktop](https://www.docker.com/products/docker-desktop/) (gratis para negocios pequeños) y ábrelo.
+2. Descarga SysCol: **Code → Download ZIP** en GitHub, descomprímelo, por ejemplo en `C:\SysCol`.
+3. Abre PowerShell **como administrador** (clic derecho → Ejecutar como administrador) y ejecuta:
+
+```powershell
+cd C:\SysCol
+powershell -ExecutionPolicy Bypass -File ops\windows\instalar.ps1
+```
+
+El script:
+- crea `.env` con claves nuevas;
+- programa copias a las 13:00, 18:00 y 23:00 y guarda las últimas 30;
+- abre el puerto 8080 del firewall solo para redes privadas;
+- enciende SysCol;
+- muestra la dirección para los teléfonos, por ejemplo `http://192.168.1.20:8080`.
+
+**Anota en papel la clave de las copias que muestra al final** y guárdala fuera de la PC. El script se puede volver a ejecutar: no cambia un `.env` que ya exista ni borra datos.
+
+Si el script avisa que la red está como **Pública**, cámbiala a Privada: **Configuración → Red e Internet → tu WiFi o Ethernet → Perfil de red: Privado**. Si no, el firewall bloquea a los teléfonos.
+
+### 2. Que arranque sola
+
+- En Docker Desktop: **Settings → General → Start Docker Desktop when you sign in**. Al encender la PC e iniciar sesión, SysCol vuelve solo.
+- Deja la sesión de Windows iniciada y **bloquea** la PC (Windows + L) en vez de cerrar sesión: bloqueada, SysCol sigue funcionando.
+- Desactiva la suspensión mientras está enchufada: **Configuración → Sistema → Inicio/apagado → Suspender: Nunca**.
+
+### 3. La dirección fija en el router
+
+El router le puede cambiar la IP a la PC y los teléfonos dejarían de encontrarla. En la página del router (normalmente `http://192.168.1.1`, la clave está en la etiqueta del router) busca **DHCP → Reserva de IP** (o «IP estática», «Address reservation») y reserva la IP que mostró el script para esta PC.
+
+### 4. En los teléfonos
+
+Conéctalos al WiFi del colmado, abre Chrome y escribe la dirección, por ejemplo `http://192.168.1.20:8080`. Para tenerla como una app: menú **⋮ → Agregar a la pantalla principal**.
+
+**Seguridad del WiFi.** La conexión dentro del colmado no va cifrada (HTTP). Por eso:
+- el WiFi del colmado debe tener contraseña (WPA2 o WPA3);
+- los clientes deben usar la **red de invitados** del router, no la misma red de la caja;
+- cambia la contraseña del WiFi si un empleado deja de trabajar.
+
+Todos los teléfonos llegan a SysCol con la misma dirección interna de Docker, así que el límite de intentos de contraseña (5 por minuto) se comparte entre ellos. Si varios fallan la contraseña a la vez, esperen un minuto.
+
+### 5. Electricidad
+
+Conecta la PC y el router a un **UPS o al inversor**. Si se va la luz sin UPS, la PC se apaga de golpe. PostgreSQL resiste el apagón, pero lo que no se haya guardado en ese momento se pierde y el disco sufre. Al volver la luz, enciende la PC e inicia sesión: SysCol arranca solo.
+
+### 6. Si la PC se daña o se pierde
+
+Los datos están en esa PC; lo que te protege es la **copia fuera del equipo**. Pon en `.env` una carpeta de OneDrive o una USB (ver [Copias de seguridad](#copias-de-seguridad-y-restauración)) y vuelve a ejecutar el script. Con OneDrive, la copia se guarda aunque no haya internet y se sube cuando vuelve. Con 3 copias al día, lo máximo que se pierde son las ventas desde la última copia.
+
+Para volver a trabajar en otra PC:
+1. Instala SysCol como en el paso 1.
+2. Antes de usarlo, reemplaza `BACKUP_PASSPHRASE` en el `.env` nuevo por la clave que anotaste.
+3. Sigue [Restauración real](#5-restauración-real-si-se-perdieron-o-dañaron-los-datos) con la copia más reciente.
+
+Sin la clave anotada no hay forma de abrir las copias.
+
 ## Publicar con HTTPS
 
-No publiques datos reales usando HTTP. La configuración local solo escucha en `127.0.0.1:8080`.
+No publiques datos reales por internet usando HTTP. La configuración normal solo escucha en `127.0.0.1:8080`, y la de la red local del colmado (arriba) solo debe usarse dentro de un WiFi con contraseña.
 
 Para un servidor propio accesible desde internet, necesitas un dominio o subdominio que controles apuntando a su dirección y puertos 80/443 accesibles. La configuración Caddy utiliza certificados automáticos sin contratar un servicio de certificados. No se ha comprado ningún dominio ni provisionado servidor.
 
@@ -18,7 +82,7 @@ El proxy limita intentos de registro e inicio de sesión por IP. Ajusta ese lím
 
 ## Copias de seguridad y restauración
 
-El servicio opcional `backup` ([compose.backup.yml](../compose.backup.yml)) hace **una copia diaria cifrada** de PostgreSQL, conserva **las últimas 14**, puede dejar otra copia **fuera del equipo** y **avisa si falla**. Corre dentro de Docker, así que funciona igual en Windows y en Linux sin tareas programadas ni cron.
+El servicio opcional `backup` ([compose.backup.yml](../compose.backup.yml)) hace **copias cifradas** de PostgreSQL una o varias veces al día, conserva **las últimas 14**, puede dejar otra copia **fuera del equipo** y **avisa si falla**. Corre dentro de Docker, así que funciona igual en Windows y en Linux sin tareas programadas ni cron.
 
 La información incluye nombres, teléfonos y saldos de clientes. Las copias van cifradas (AES-256), pero restringe igualmente quién accede a la carpeta. `backups/` está en `.gitignore`: no la subas a GitHub.
 
@@ -66,7 +130,7 @@ sudo ls -l backups
 - Ejemplo con USB: `BACKUP_OFFSITE_DIR=/media/ana/USB/syscol-copias` y `touch /media/ana/USB/syscol-copias/.syscol-destino`.
 - Los archivos quedan con permisos solo para `root`; usa `sudo` para verlos o copiarlos.
 
-Al encender, el servicio hace una copia enseguida si no hay una correcta de las últimas 24 horas: así compruebas la configuración en el momento. Después copia cada día a `BACKUP_HORA` (hora dominicana). Si el equipo estaba apagado a esa hora, la copia se hace al volver a encenderlo.
+Al encender, el servicio hace una copia enseguida si no hay una correcta de las últimas 24 horas: así compruebas la configuración en el momento. Después copia cada día a `BACKUP_HORA` (hora dominicana). Para varias copias al día, sepáralas con comas: `BACKUP_HORA=13:00,18:00,23:00`; sube `BACKUP_CONSERVAR` para que alcancen varios días (por ejemplo 30). Si el equipo estaba apagado a esa hora, la copia se hace al volver a encenderlo.
 
 ### 3. Revisar que funciona
 

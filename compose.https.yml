@@ -11,6 +11,18 @@ services:
       - caddy_config:/config
     depends_on:
       - frontend
+    networks:
+      proxy:
+        # nginx solo acepta X-Forwarded-For desde esta IP (frontend/nginx.conf).
+        ipv4_address: 172.31.250.2
+  frontend:
+    networks: [default, proxy]
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/29
+          ip_range: 172.31.250.4/30 # IP automáticas (frontend); la .2 queda para Caddy
 volumes:
   caddy_data:
   caddy_config:

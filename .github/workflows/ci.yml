@@ -61,12 +61,22 @@ jobs:
       BACKUP_PASSPHRASE: ci-only-backup-passphrase-123456
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up --build -d --wait
+      # Como en el colmado: accesible por la red local, sin localhost (contexto HTTP no seguro).
+      - run: docker compose -f docker-compose.yml -f compose.local.yml up --build -d --wait
       - name: Verify frontend and proxied API
         run: |
           curl -fsS http://localhost:8080/ | grep '<app-root>'
           curl -fsS http://localhost:8080/api/ready
           curl -fsS -X POST http://localhost:8080/api/auth/register -H 'Content-Type: application/json' --data '{"nombre":"CI","colmado":"CI Store","email":"ci@example.com","password":"ci-password-12345"}'
+      - name: Login limit cannot be dodged with a forged X-Forwarded-For
+        run: |
+          codes=""
+          for i in 1 2 3 4 5 6 7 8; do
+            codes="$codes $(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/api/auth/login -H "X-Forwarded-For: 203.0.113.$i" -d 'username=x@example.com&password=wrong')"
+          done
+          echo "$codes"; echo "$codes" | grep -q 429
+      - name: Backup scheduler with several times a day
+        run: sh ops/backup/probar-programador.sh
       - name: Backups, retention and restore into a new database
         run: |
           C="docker compose -f docker-compose.yml -f compose.backup.yml"
@@ -83,9 +93,9 @@ jobs:
           node-version: '24'
       - name: Browser end-to-end test
         working-directory: frontend
-        env:
-          BASE_URL: http://localhost:8080
         run: |
+          export BASE_URL="http://$(hostname -I | awk '{print $1}'):8080"
+          echo "$BASE_URL"
           npm ci
           npx playwright install --with-deps chromium
           npm run test:e2e
