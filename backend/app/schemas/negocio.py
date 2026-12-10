@@ -40,6 +40,12 @@ class Employee(Input):
     rol: Literal["admin", "cajero"] = "cajero"
 
 
+class ResetPassword(Input):
+    email: EmailStr
+    codigo: str = Field(min_length=10, max_length=20)
+    password: str = Field(min_length=12, max_length=128)
+
+
 class Category(Input):
     nombre: str = Field(min_length=1, max_length=120)
 

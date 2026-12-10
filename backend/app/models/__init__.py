@@ -12,13 +12,14 @@ from app.models.negocio import (
     Producto,
     Venta,
 )
-from app.models.usuario import Usuario
+from app.models.usuario import CodigoAcceso, Usuario
 
 __all__ = [
     "Abono",
     "Aviso",
     "Categoria",
     "Cliente",
+    "CodigoAcceso",
     "Colmado",
     "DetalleDevolucion",
     "DetalleVenta",
