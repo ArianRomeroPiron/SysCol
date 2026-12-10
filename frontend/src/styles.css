@@ -358,12 +358,19 @@ p {
   display: grid;
   gap: 18px;
 }
+.loginlinks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
 .login form .primary {
   margin-top: 6px;
 }
 
 /* Demo */
-.demobox {
+.demobox,
+.codebox {
   display: grid;
   gap: 8px;
   padding: 18px;
@@ -371,7 +378,28 @@ p {
   border-radius: var(--r-card);
   background: var(--action-soft);
 }
-.demobox strong {
+.codebox {
+  justify-items: start;
+}
+.codebox code {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--action-soft-ink);
+}
+.codebox p {
+  margin: 0;
+  color: #6e3a1c;
+  font-size: 0.93rem;
+}
+.rowactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.demobox strong,
+.codebox strong {
   color: var(--action-soft-ink);
 }
 .demobox p {

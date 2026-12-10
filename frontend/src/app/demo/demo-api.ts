@@ -138,7 +138,7 @@ function byName(a: Row, b: Row) {
 }
 
 function publicUser(u: Row) {
-  const { hash: _, ...rest } = u;
+  const { hash: _, codigo: _c, token_version: _v, ...rest } = u;
   return rest;
 }
 
@@ -405,6 +405,14 @@ function registerPayment(db: Db, user: Row, id: number, data: Row, fecha = new D
 
 // ---------- Rutas ----------
 
+function demoToken(u: Row) {
+  return "demo." + u["id"] + "." + (u["token_version"] ?? 0);
+}
+
+function cleanCode(code: unknown) {
+  return String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
 async function route(
   db: Db,
   method: string,
@@ -442,10 +450,27 @@ async function route(
     const user = db.usuarios.find((u) => u["email"] === email);
     if (!user || user["hash"] !== (await hash(String(body?.password ?? ""))) || !user["esta_activo"])
       fail(401, "Credenciales inválidas");
-    return [200, { access_token: "demo." + user!["id"], token_type: "bearer" }];
+    return [200, { access_token: demoToken(user!), token_type: "bearer" }];
+  }
+  if (method === "POST" && path === "/auth/restablecer") {
+    // Misma respuesta si el correo no existe, el código es incorrecto o venció.
+    const email = String(body?.email ?? "").trim().toLowerCase();
+    if (String(body?.password ?? "").length < 12)
+      fail(422, "La contraseña debe tener al menos 12 caracteres.");
+    const target = db.usuarios.find((u) => u["email"] === email && u["esta_activo"]);
+    const code = target?.["codigo"];
+    if (!code || Date.parse(code.expira) <= Date.now()) fail(400, "Código inválido o vencido");
+    if (code.hash !== (await hash(cleanCode(body?.codigo)))) {
+      if (++code.intentos >= 5) delete target!["codigo"];
+      fail(400, "Código inválido o vencido");
+    }
+    delete target!["codigo"];
+    target!["hash"] = await hash(body.password);
+    target!["token_version"] = (target!["token_version"] ?? 0) + 1;
+    return [200, { detail: "Contraseña actualizada. Entra con la nueva." }];
   }
 
-  const user = db.usuarios.find((u) => "demo." + u["id"] === token);
+  const user = db.usuarios.find((u) => demoToken(u) === token);
   if (!user || !user["esta_activo"]) fail(401, "Tu sesión terminó. Vuelve a entrar.");
   const mine = <T extends Row>(rows: T[]) =>
     rows.filter((x) => x["colmado_id"] === user!["colmado_id"]);
@@ -456,7 +481,7 @@ async function route(
     if (user!["rol"] !== "dueno") fail(403, "Solo el dueño administra empleados");
     if (method === "GET")
       return [200, mine(db.usuarios).sort((a, b) => a["id"] - b["id"]).map(publicUser)];
-    if (method === "POST") {
+    if (method === "POST" && path === "/auth/usuarios") {
       const email = String(body?.email ?? "").trim().toLowerCase();
       if (!String(body?.nombre ?? "").trim()) fail(422, "Escribe el nombre del empleado.");
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(422, "Revisa el correo del empleado.");
@@ -475,6 +500,18 @@ async function route(
       };
       db.usuarios.push(emp);
       return [201, publicUser(emp)];
+    }
+    if (method === "POST" && seg[3] === "codigo") {
+      const emp = owned(db, "usuarios", Number(seg[2]), user!);
+      if (emp["rol"] === "dueno")
+        fail(409, "El dueño recupera su acceso desde el equipo donde corre SysCol");
+      if (!emp["esta_activo"]) fail(409, "Activa la cuenta antes de restablecer la contraseña");
+      const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      const raw = Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => abc[n % abc.length]).join("");
+      const codigo = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8)}`;
+      const expira = new Date(Date.now() + 30 * 60_000).toISOString();
+      emp["codigo"] = { hash: await hash(cleanCode(codigo)), expira, intentos: 0 };
+      return [200, { codigo, expira }];
     }
     if (method === "PATCH" && seg[3] === "estado") {
       const emp = owned(db, "usuarios", Number(seg[2]), user!);
