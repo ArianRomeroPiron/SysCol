@@ -1060,6 +1060,43 @@ tr.settled td {
   min-height: 38px;
   width: auto;
 }
+.gain {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.gain.short {
+  color: var(--danger);
+}
+.buysearch {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  grid-column: 1 / -1;
+}
+.buysearch label {
+  flex: 1;
+}
+.buyresults,
+.buylines {
+  grid-column: 1 / -1;
+}
+.buylines {
+  white-space: normal;
+}
+.linenote {
+  display: block;
+  color: var(--ink-2);
+  font-size: 0.8rem;
+}
+.buylines input {
+  width: 7em;
+  text-align: right;
+}
+.rowactions {
+  display: flex;
+  gap: 6px;
+}
 .cashclosed {
   border: 1px solid var(--action);
 }

@@ -8,6 +8,7 @@ Gestión de inventario, ventas y fiao para colmados dominicanos, con interfaz ad
 - Separación de datos por colmado en consultas y operaciones.
 - Categorías, productos, precios finales, códigos de barras, ajustes auditados de existencias y avisos de bajo inventario. Desactivar un producto conserva su historial.
 - Punto de venta con carrito, efectivo, tarjeta, transferencia o fiao. El servidor determina precios, verifica existencias y registra todo en una transacción.
+- Proveedores y registro de compras (dueño y administrador): cada compra suma existencias, guarda el costo por unidad como costo del producto (el de la última compra) y queda en el historial de compras y de existencias, con proveedor, factura y quién la registró. El precio de venta nunca cambia solo: Inventario muestra la ganancia estimada por unidad (precio final − costo) y avisa cuando queda en cero o negativa.
 - Clientes, límites de crédito, historial de deudas, abonos parciales e idempotencia para reintentos de ventas y abonos.
 - Historial de ventas y recibos internos imprimibles.
 - Caja por turnos: no se cobra, abona ni devuelve dinero sin abrir la caja con el efectivo inicial. Una sola caja abierta por colmado; cada venta y movimiento guarda quién lo hizo. Entradas y salidas de efectivo con motivo (cambio, pago al delivery, gastos). Cierre ciego: el cajero cuenta el efectivo sin ver el esperado y el sistema calcula la diferencia. Un turno cerrado no se modifica y tiene reporte imprimible. Ver [docs/OPERACION.md](docs/OPERACION.md#caja-por-turnos).

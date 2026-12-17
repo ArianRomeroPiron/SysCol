@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.core.database import engine
-from app.routers import auth, caja, negocio
+from app.routers import auth, caja, compras, negocio
 
 app = FastAPI(title="SysCol API")
 app.add_middleware(
@@ -18,6 +18,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(negocio.router)
 app.include_router(caja.router)
+app.include_router(compras.router)
 
 
 @app.exception_handler(IntegrityError)
