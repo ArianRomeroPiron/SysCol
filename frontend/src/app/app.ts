@@ -791,7 +791,7 @@ export class App implements OnDestroy {
   }
   async saveCustomer() {
     await this.run(async () => {
-      const { id, saldo, colmado_id, ...data } = this.customer;
+      const { id, saldo, colmado_id, anonimizado, ...data } = this.customer;
       await this.api(
         "/clientes" + (id ? "/" + id : ""),
         id ? "PUT" : "POST",
@@ -800,6 +800,23 @@ export class App implements OnDestroy {
       this.customer = this.newCustomer();
       await this.load();
       this.notice.set("Cliente guardado.");
+    });
+  }
+  /** Borra los datos personales del cliente; sus ventas y abonos se quedan. */
+  async anonymizeCustomer(c: Row) {
+    if (
+      !confirm(
+        "¿Anonimizar a " +
+          c["nombre"] +
+          "? Se borran su nombre, teléfono, RNC o cédula y el permiso de WhatsApp. Sus ventas y abonos se quedan. No se puede deshacer.",
+      )
+    )
+      return;
+    await this.run(async () => {
+      await this.api("/clientes/" + c["id"] + "/anonimizar", "POST");
+      if (this.customer["id"] === c["id"]) this.customer = this.newCustomer();
+      await this.load();
+      this.notice.set("Cliente anonimizado.");
     });
   }
   customerName(id: number) {

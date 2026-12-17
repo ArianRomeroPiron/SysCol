@@ -40,7 +40,7 @@ Estos puntos no se miden en el colmado, pero sin ellos no se puede cobrar por Sy
 
 - [ ] **Licencia y derechos** aclarados, incluidas las contribuciones de los colaboradores (ver el README, «Licencia y comercialización»).
 - [ ] **Acuerdo con el cliente** por escrito: qué incluye, soporte, quién es responsable de los datos (el colmado) y qué hace SysCol con ellos (solo lo necesario para dar soporte).
-- [ ] **Borrar o anonimizar un cliente** cuando lo pida: hoy SysCol no puede hacerlo. Ver [Datos de los clientes](6-datos-de-clientes.md#lo-que-syscol-todavía-no-hace).
+- [x] **Borrar o anonimizar un cliente** cuando lo pida: botón **Anonimizar** en **Clientes**. Ver [Datos de los clientes](6-datos-de-clientes.md#si-un-cliente-pide-borrar-sus-datos).
 - [ ] Cómo se entregan las **actualizaciones** y cómo se prueba cada una antes de instalarla en un colmado.
 
 ## Decisión

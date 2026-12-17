@@ -21,6 +21,14 @@ El colmado es el **dueño y responsable** de los datos de sus clientes; SysCol e
 - Marca **WhatsApp** solo si el cliente dice que sí a que le escriban. Si luego dice que no, quítale la marca en **Clientes**: no recibe más recordatorios.
 - Si un cliente pregunta qué datos tienes de él, muéstrale su ficha y su historial. Si algo está mal, corrígelo en **Clientes**.
 
+## Si un cliente pide borrar sus datos
+
+1. Si debe fiao, cóbrale o salda la deuda primero: SysCol no deja anonimizar a quien debe.
+2. En **Clientes**, el dueño o el administrador pulsa **Anonimizar** en su fila y confirma. El cajero no ve ese botón.
+3. Se borran su nombre, teléfono, RNC o cédula, razón social y el permiso de WhatsApp. En la lista queda como «Cliente anonimizado #N», con «Datos borrados». **No se puede deshacer.**
+
+Lo que se queda: sus ventas, su fiao ya pagado y sus abonos, porque son parte de las cuentas del colmado y siguen sumando en los reportes. Las ventas que ya se hicieron conservan el RNC o la cédula con que se facturaron, por motivos fiscales, y salen así en **Exportar ventas**. A un cliente anonimizado ya no se le puede vender ni escribir: si vuelve, se registra como cliente nuevo.
+
 ## Quién puede ver qué
 
 - **Dueño y administrador:** todo.
@@ -59,7 +67,6 @@ El colmado es el **dueño y responsable** de los datos de sus clientes; SysCol e
 
 ## Lo que SysCol todavía no hace
 
-- **Borrar o anonimizar a un cliente** que lo pida. Hoy solo se pueden corregir sus datos y quitarle el consentimiento de WhatsApp. Si un cliente lo pide durante el piloto, anótalo en la hoja de fallos (sin sus datos) para atenderlo cuando exista la función. Las ventas y el fiao ya pagado se pueden tener que conservar por motivos fiscales.
 - **Registro de quién consultó cada cliente.** SysCol registra quién vendió, cobró, compró o cerró la caja, pero no quién miró una ficha.
 
 ## Al terminar el piloto

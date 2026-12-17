@@ -540,9 +540,9 @@
             <label
               >Cliente<select aria-label="Cliente" [(ngModel)]="customerId">
                 <option [ngValue]="null">Venta sin cliente</option>
-                @for(c of customers();track c['id']){
+                @for(c of customers();track c['id']){@if(!c['anonimizado']){
                 <option [ngValue]="c['id']">{{c['nombre']}}</option>
-                }
+                }}
               </select></label
             >
             <label
@@ -787,7 +787,7 @@
                   >{{c['nombre']}}</span
                 >@if(c['rnc']){<small class="taxid">RNC {{c['rnc']}}</small>}
               </td>
-              <td data-label="Teléfono" class="muted">{{c['telefono']}}</td>
+              <td data-label="Teléfono" class="muted">{{c['anonimizado']?'—':c['telefono']}}</td>
               <td data-label="Límite" class="num">
                 {{money(c['limite_credito'])}}
               </td>
@@ -809,12 +809,19 @@
               </td>
               <td data-label="Acciones">
                 <div class="rowactions">
-                  @if(isManager()){<button
+                  @if(isManager()&&!c['anonimizado']){<button
                     class="subtle"
                     (click)="editCustomer(c)"
                   >
                     Editar</button
-                  >}<button
+                  ><button
+                    class="subtle"
+                    [disabled]="busy()||+c['saldo']>0"
+                    [attr.title]="+c['saldo']>0?'Cobra su fiao antes de anonimizarlo':null"
+                    (click)="anonymizeCustomer(c)"
+                  >
+                    Anonimizar</button
+                  >}@if(!c['anonimizado']){<button
                     class="subtle"
                     [disabled]="busy()||!c['consentimiento_whatsapp']||+c['saldo']<=0"
                     (click)="whatsapp(c)"
@@ -822,7 +829,7 @@
                     <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                       <path [attr.d]="icons['chat']" /></svg
                     >WhatsApp
-                  </button>
+                  </button>}@else{<span class="muted">Datos borrados</span>}
                 </div>
               </td>
             </tr>
