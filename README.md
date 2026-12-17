@@ -111,6 +111,8 @@ Resultados y límites de la validación: [docs/VALIDACION.md](docs/VALIDACION.md
 
 Consulta [docs/OPERACION.md](docs/OPERACION.md) antes de publicar el servicio. Incluye HTTPS, copias de seguridad, restauración, actualizaciones y requisitos externos de WhatsApp.
 
+Para probarlo dos semanas en un colmado real antes de venderlo: [docs/piloto](docs/piloto/README.md) (lista de instalación, copias probadas, guía del cajero, hoja de fallos, criterios de salida y protección de los datos de los clientes).
+
 No se ha contratado alojamiento, comprado dominio ni habilitado envíos con cargo. Los planes gratuitos de terceros no garantizan capacidad, disponibilidad o almacenamiento ilimitados. Puedes alojar la aplicación en un equipo propio, pero necesitas conexión estable, copias externas y mantenimiento.
 
 ## WhatsApp
