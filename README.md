@@ -8,6 +8,7 @@ Gestión de inventario, ventas y fiao para colmados dominicanos, con interfaz ad
 - Separación de datos por colmado en consultas y operaciones.
 - Categorías, productos, precios finales, códigos de barras, ajustes auditados de existencias y avisos de bajo inventario. Desactivar un producto conserva su historial.
 - Punto de venta con carrito, efectivo, tarjeta, transferencia o fiao. El servidor determina precios, verifica existencias y registra todo en una transacción.
+- Proveedores y registro de compras (dueño y administrador): cada compra suma existencias, guarda el costo por unidad como costo del producto (el de la última compra) y queda en el historial de compras y de existencias, con proveedor, factura y quién la registró. El precio de venta nunca cambia solo: Inventario muestra la ganancia estimada por unidad (precio final − costo) y avisa cuando queda en cero o negativa.
 - Clientes, límites de crédito, historial de deudas, abonos parciales e idempotencia para reintentos de ventas y abonos.
 - **Anonimizar a un cliente** que pida borrar sus datos (solo dueño y administrador, con confirmación, y no se puede deshacer): se borran su nombre, teléfono, RNC o cédula, razón social y permiso de WhatsApp. Sus ventas, fiao y abonos se conservan y siguen sumando en los reportes. Cada venta guarda una copia del RNC y la razón social del momento, así que el CSV de periodos pasados conserva los datos fiscales. No se puede anonimizar a quien debe fiao.
 - Historial de ventas y recibos internos imprimibles.
@@ -110,6 +111,8 @@ Resultados y límites de la validación: [docs/VALIDACION.md](docs/VALIDACION.md
 ## Operación con usuarios reales
 
 Consulta [docs/OPERACION.md](docs/OPERACION.md) antes de publicar el servicio. Incluye HTTPS, copias de seguridad, restauración, actualizaciones y requisitos externos de WhatsApp.
+
+Para probarlo dos semanas en un colmado real antes de venderlo: [docs/piloto](docs/piloto/README.md) (lista de instalación, copias probadas, guía del cajero, hoja de fallos, criterios de salida y protección de los datos de los clientes).
 
 No se ha contratado alojamiento, comprado dominio ni habilitado envíos con cargo. Los planes gratuitos de terceros no garantizan capacidad, disponibilidad o almacenamiento ilimitados. Puedes alojar la aplicación en un equipo propio, pero necesitas conexión estable, copias externas y mantenimiento.
 

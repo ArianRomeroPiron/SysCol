@@ -40,6 +40,16 @@ export class App implements OnDestroy {
   readonly demo = DEMO;
   credentials = { nombre: "", colmado: "", email: "", password: "" };
   products = signal<Row[]>([]);
+  suppliers = signal<Row[]>([]);
+  purchases = signal<Row[]>([]);
+  buyResults = signal<Row[]>([]);
+  buyLines = signal<Row[]>([]);
+  buySearch = "";
+  buySupplier: number | null = null;
+  buyInvoice = "";
+  buyNote = "";
+  buyRef = "";
+  supplier: Row = { nombre: "", telefono: "", rnc: "" };
   categories = signal<Row[]>([]);
   customers = signal<Row[]>([]);
   debts = signal<Row[]>([]);
@@ -109,6 +119,8 @@ export class App implements OnDestroy {
     fiao: "M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4M2 6h4M2 10h4M2 14h4M2 18h4M21.38 5.63a1 1 0 1 0-3-3l-5.02 5a2 2 0 0 0-.5.86l-.84 2.87a.5.5 0 0 0 .62.62l2.87-.84a2 2 0 0 0 .86-.5z",
     historial: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
     reportes: "M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3",
+    compras:
+      "M3 7h11v9H3zM14 10h4l3 3v3h-7M7.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3M17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3",
     caja: "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
     equipo:
       "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M5 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M19 8v6M22 11h-6",
@@ -139,6 +151,10 @@ export class App implements OnDestroy {
     ventas: {
       title: "Una nueva venta",
       desc: "Busca el producto, agrégalo a la cuenta y cobra.",
+    },
+    compras: {
+      title: "Compras a proveedores",
+      desc: "Lo que compras suma existencias y actualiza el costo. El precio de venta lo cambias tú.",
     },
     caja: {
       title: "Caja del turno",
@@ -189,6 +205,7 @@ export class App implements OnDestroy {
     ];
     if (this.isManager())
       items.push(
+        { id: "compras", label: "Compras", short: "Compras" },
         { id: "reportes", label: "Reportes", short: "Reportes" },
         { id: "fiscal", label: "Facturación", short: "e-CF" },
       );
@@ -427,6 +444,10 @@ export class App implements OnDestroy {
     switch (this.tab()) {
       case "caja":
         this.shifts.set(await this.api("/caja/turnos?limit=30"));
+        break;
+      case "compras":
+        this.suppliers.set(await this.api("/proveedores"));
+        this.purchases.set(await this.api("/compras?limit=30"));
         break;
       case "ventas":
       case "inventario":
@@ -673,6 +694,99 @@ export class App implements OnDestroy {
       delete this.stockReasons[p["id"]];
       await this.load();
       this.notice.set("Ajuste registrado.");
+    });
+  }
+  /** Ganancia estimada por unidad: precio final de venta menos el costo de la última compra. */
+  gain(p: Row) {
+    return (Math.round(+p["precio_venta"] * 100) - Math.round(+p["precio_compra"] * 100)) / 100;
+  }
+  gainPct(p: Row) {
+    return +p["precio_venta"] > 0 ? Math.round((this.gain(p) / +p["precio_venta"]) * 100) : 0;
+  }
+  async findBuy() {
+    await this.run(async () =>
+      this.buyResults.set(
+        await this.api("/productos?limit=20&q=" + encodeURIComponent(this.buySearch)),
+      ),
+    );
+  }
+  addBuy(p: Row) {
+    if (this.buyLines().some((x) => x["id_producto"] === p["id"])) return;
+    this.buyLines.update((lines) => [
+      ...lines,
+      {
+        id_producto: p["id"],
+        nombre: p["nombre"],
+        precio_venta: p["precio_venta"],
+        precio_compra: p["precio_compra"],
+        cantidad: 1,
+        costo_unitario: p["precio_compra"],
+      },
+    ]);
+  }
+  removeBuy(i: number) {
+    this.buyLines.update((lines) => lines.filter((_, j) => j !== i));
+  }
+  buyTotal() {
+    return (
+      this.buyLines().reduce(
+        (t, x) => t + Math.round(+x["costo_unitario"] * 100) * (+x["cantidad"] || 0),
+        0,
+      ) / 100
+    );
+  }
+  /** Ganancia que quedaría con el costo nuevo, sin cambiar el precio de venta. */
+  lineGain(x: Row) {
+    return this.gain({ precio_venta: x["precio_venta"], precio_compra: x["costo_unitario"] || 0 });
+  }
+  async savePurchase() {
+    await this.run(async () => {
+      this.buyRef ||= this.uuid();
+      const compra = await this.api("/compras", "POST", {
+        referencia: this.buyRef,
+        id_proveedor: this.buySupplier,
+        factura: this.buyInvoice.trim() || null,
+        nota: this.buyNote.trim() || null,
+        detalles: this.buyLines().map((x) => ({
+          id_producto: x["id_producto"],
+          cantidad: Number(x["cantidad"]),
+          costo_unitario: x["costo_unitario"],
+        })),
+      });
+      this.buyRef = "";
+      this.buyLines.set([]);
+      this.buyResults.set([]);
+      this.buySearch = this.buyInvoice = this.buyNote = "";
+      await this.load();
+      this.notice.set("Compra #" + compra["id"] + " registrada: " + this.money(compra["total"]) + ".");
+    });
+  }
+  async saveSupplier() {
+    await this.run(async () => {
+      const { id, ...data } = this.supplier;
+      await this.api("/proveedores" + (id ? "/" + id : ""), id ? "PUT" : "POST", {
+        nombre: data["nombre"],
+        telefono: data["telefono"] || null,
+        rnc: data["rnc"] || null,
+        activo: data["activo"] ?? true,
+      });
+      this.supplier = { nombre: "", telefono: "", rnc: "" };
+      await this.load();
+      this.notice.set("Proveedor guardado.");
+    });
+  }
+  editSupplier(s: Row) {
+    this.supplier = { ...s, telefono: s["telefono"] ?? "", rnc: s["rnc"] ?? "" };
+  }
+  async toggleSupplier(s: Row) {
+    await this.run(async () => {
+      await this.api("/proveedores/" + s["id"], "PUT", {
+        nombre: s["nombre"],
+        telefono: s["telefono"],
+        rnc: s["rnc"],
+        activo: !s["activo"],
+      });
+      await this.load();
     });
   }
   async saveCustomer() {
@@ -1375,11 +1489,23 @@ const HELP: HelpTopic[] = [
         go: { label: "Agregar producto", tab: "inventario", target: "#product-form" },
       },
       {
-        q: "¿Cómo registro una compra o una merma?",
+        q: "¿Cómo registro una compra a un proveedor?",
+        steps: [
+          "Ve a «Compras». Si es la primera vez, agrega el proveedor abajo.",
+          "Elige el proveedor, busca cada producto y toca «Agregar a la compra».",
+          "Escribe la cantidad y el costo por unidad de la factura. Verás la ganancia que te queda con el precio actual.",
+          "Toca «Registrar compra». Se suman las unidades y ese costo queda como el del producto.",
+          "El precio de venta no cambia solo: si la ganancia quedó baja, edítalo en Inventario.",
+        ],
+        role: "manager",
+        go: { label: "Ir a Compras", tab: "compras", target: "[name=buyproveedor]" },
+      },
+      {
+        q: "¿Cómo registro una merma o corrijo las unidades?",
         steps: [
           "Busca el producto en Inventario.",
-          "En «Ajuste de unidades» escribe cuántas entran (por ejemplo 24) o salen con signo menos (por ejemplo -2).",
-          "Escribe el motivo, como «Compra al suplidor» o «Se dañó», y toca «Registrar ajuste».",
+          "En «Ajuste de unidades» escribe cuántas entran (por ejemplo 2) o salen con signo menos (por ejemplo -2).",
+          "Escribe el motivo, como «Se dañó» o «Conteo», y toca «Registrar ajuste».",
         ],
         role: "manager",
         go: { label: "Ir a Inventario", tab: "inventario", target: ".adjust input" },
