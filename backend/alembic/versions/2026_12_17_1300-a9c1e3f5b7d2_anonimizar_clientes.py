@@ -1,8 +1,8 @@
 """anonimizar clientes: marca en clientes y copia de datos fiscales en ventas
 
-Revision ID: f5b7c9d1e3a4
-Revises: e4a6b8c0d2f3
-Create Date: 2026-12-17 12:00:00
+Revision ID: a9c1e3f5b7d2
+Revises: f5b7c9d1e3a4
+Create Date: 2026-12-17 13:00:00
 
 """
 
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision: str = "f5b7c9d1e3a4"
-down_revision: Union[str, Sequence[str], None] = "e4a6b8c0d2f3"
+revision: str = "a9c1e3f5b7d2"
+down_revision: Union[str, Sequence[str], None] = "f5b7c9d1e3a4"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -32,6 +32,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("ventas", "razon_social_cliente")
-    op.drop_column("ventas", "rnc_cliente")
-    op.drop_column("clientes", "anonimizado")
+    with op.batch_alter_table("ventas") as batch:
+        batch.drop_column("razon_social_cliente")
+        batch.drop_column("rnc_cliente")
+    with op.batch_alter_table("clientes") as batch:
+        batch.drop_column("anonimizado")

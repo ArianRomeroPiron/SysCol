@@ -111,7 +111,7 @@ def test_migration_copies_fiscal_data_to_existing_sales(tmp_path):
     url = "sqlite:///" + str(tmp_path / "old.db")
     env = {**os.environ, "DATABASE_URL": url}
     command = [sys.executable, "-m", "alembic", "upgrade"]
-    subprocess.run(command + ["e4a6b8c0d2f3"], env=env, check=True, capture_output=True)
+    subprocess.run(command + ["f5b7c9d1e3a4"], env=env, check=True, capture_output=True)
     engine = create_engine(url)
     with engine.begin() as db:
         db.execute(text("INSERT INTO colmados (id, nombre) VALUES (1, 'La Esquina')"))
@@ -139,4 +139,13 @@ def test_migration_copies_fiscal_data_to_existing_sales(tmp_path):
     with engine.connect() as db:
         rows = db.execute(text("SELECT rnc_cliente, razon_social_cliente FROM ventas ORDER BY id")).all()
     assert rows == [("101234567", "Ferretería SRL"), (None, None)]
+    # Bajar y volver a subir no pierde las ventas y deja un solo head sin diferencias.
+    alembic = [sys.executable, "-m", "alembic"]
+    subprocess.run(alembic + ["downgrade", "f5b7c9d1e3a4"], env=env, check=True, capture_output=True)
+    with engine.connect() as db:
+        assert db.execute(text("SELECT count(*) FROM ventas")).scalar() == 2
+    subprocess.run(command + ["head"], env=env, check=True, capture_output=True)
+    heads = subprocess.run(alembic + ["heads"], env=env, check=True, capture_output=True, text=True).stdout
+    assert heads.split() == ["a9c1e3f5b7d2", "(head)"]
+    subprocess.run(alembic + ["check"], env=env, check=True, capture_output=True)
     engine.dispose()
