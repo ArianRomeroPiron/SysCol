@@ -54,6 +54,23 @@ const assert = require("node:assert/strict");
     .getByRole("button", { name: "Registrar ajuste", exact: true })
     .click();
   await page.getByText("10 disponibles", { exact: false }).waitFor();
+  // Compra a un proveedor: suma 5 unidades, el costo pasa a 22.00 y el precio sigue en 35.50.
+  await page.getByRole("button", { name: "Compras", exact: true }).click();
+  await page.locator("[name=provnombre]").fill("Distribuidora Duarte");
+  await page.getByRole("button", { name: "Agregar proveedor", exact: true }).click();
+  await page.getByText("Proveedor guardado.").waitFor();
+  await page.locator("[name=buyproveedor]").selectOption({ label: "Distribuidora Duarte" });
+  await page.locator("[name=buybuscar]").fill("Arroz");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await page.getByRole("button", { name: "Agregar a la compra", exact: true }).click();
+  await page.getByLabel("Cantidad de Arroz premium").fill("5");
+  await page.getByLabel("Costo de Arroz premium").fill("22");
+  await page.getByRole("button", { name: /Registrar compra · RD\$110\.00/ }).click();
+  await page.getByText(/Compra #\d+ registrada: RD\$110\.00/).waitFor();
+  await page.getByText("Distribuidora Duarte · RD$110.00", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Inventario", exact: true }).click();
+  await page.getByText("15 disponibles", { exact: false }).waitFor();
+  await page.getByText("Ganas RD$13.50 por unidad (38 %)", { exact: false }).waitFor();
   await page.getByRole("button", { name: "Clientes", exact: true }).click();
   await page.getByRole("heading", { name: "Tus clientes", exact: true }).waitFor();
   await page.locator("[name=nombre]").fill("Ana Pérez");
@@ -117,7 +134,7 @@ const assert = require("node:assert/strict");
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Browser checks passed: registration, category, product, stock, cash drawer open, customer, credit sale, payment, cash close report, mobile layout.",
+    "Browser checks passed: registration, category, product, stock, supplier purchase and estimated profit, cash drawer open, customer, credit sale, payment, cash close report, mobile layout.",
   );
   await browser.close();
 })().catch((e) => {

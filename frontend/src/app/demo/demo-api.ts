@@ -19,10 +19,12 @@ interface Db {
   abonos: Row[];
   turnos: Row[];
   movimientos_caja: Row[];
+  proveedores: Row[];
+  compras: Row[];
 }
 
-// v3: caja por turnos; los datos guardados de versiones anteriores se reemplazan por los de ejemplo.
-const KEY = "syscol-demo-v3";
+// v4: proveedores y compras; los datos guardados de versiones anteriores se reemplazan por los de ejemplo.
+const KEY = "syscol-demo-v4";
 const DR_OFFSET = "-04:00";
 const LIMITE_FACTURADOR_GRATUITO = 150;
 const PASOS_FE = ["rnc", "oficina_virtual", "solicitud", "certificado", "modalidad", "pruebas"];
@@ -486,6 +488,69 @@ function shiftOut(db: Db, shift: Row, user: Row) {
   return { ...out, ...data, ...(shift["cerrado"] ? { efectivo_esperado: shift["efectivo_esperado"] } : {}) };
 }
 
+function validSupplier(data: Row) {
+  const nombre = String(data["nombre"] ?? "").trim();
+  if (!nombre || nombre.length > 160) fail(422, "Escribe el nombre del proveedor.");
+  return {
+    nombre,
+    telefono: String(data["telefono"] ?? "").trim() || null,
+    rnc: taxId(data["rnc"]),
+    activo: data["activo"] ?? true,
+  };
+}
+
+/** Igual que el servidor: suma existencias y deja el costo de esta compra; el precio de venta no cambia. */
+function registerPurchase(db: Db, user: Row, data: Row, fecha = new Date().toISOString()) {
+  manager(user);
+  const ref = String(data["referencia"] ?? "");
+  const existing = db.compras.find((c) => c["colmado_id"] === user["colmado_id"] && c["referencia"] === ref);
+  if (existing) {
+    if (existing["id_proveedor"] !== data["id_proveedor"]) fail(409, "Referencia utilizada para otra compra");
+    return existing;
+  }
+  const items: Row[] = data["detalles"] ?? [];
+  if (!items.length) fail(422, "Agrega productos a la compra.");
+  const ids = items.map((x) => Number(x["id_producto"]));
+  if (new Set(ids).size !== ids.length) fail(422, "Agrupa las cantidades del mismo producto");
+  const supplier = owned(db, "proveedores", data["id_proveedor"], user);
+  if (!supplier["activo"]) fail(409, "El proveedor está desactivado");
+  const lines = items.map((x) => {
+    const p = owned(db, "productos", x["id_producto"], user);
+    const cantidad = Number(x["cantidad"]);
+    const costo = cents(x["costo_unitario"]);
+    if (!Number.isInteger(cantidad) || cantidad < 1) fail(422, "Escribe una cantidad entera mayor que cero.");
+    if (!(costo >= 0)) fail(422, "Escribe el costo por unidad.");
+    if (!p["activo"]) fail(409, p["nombre"] + " está desactivado");
+    return { p, cantidad, costo };
+  });
+  const compra = {
+    id: nextId(db),
+    colmado_id: user["colmado_id"],
+    id_proveedor: supplier["id"],
+    proveedor: supplier["nombre"],
+    usuario: user["nombre"],
+    referencia: ref,
+    factura: String(data["factura"] ?? "").trim() || null,
+    nota: String(data["nota"] ?? "").trim() || null,
+    fecha,
+    total: money(lines.reduce((t, l) => t + l.costo * l.cantidad, 0)),
+    detalles: lines.map((l) => ({
+      id: nextId(db),
+      id_producto: l.p["id"],
+      nombre: l.p["nombre"],
+      cantidad: l.cantidad,
+      costo_unitario: money(l.costo),
+      subtotal: money(l.costo * l.cantidad),
+    })),
+  };
+  for (const l of lines) {
+    l.p["stock"] += l.cantidad;
+    l.p["precio_compra"] = money(l.costo);
+  }
+  db.compras.push(compra);
+  return compra;
+}
+
 // ---------- Rutas ----------
 
 function demoToken(u: Row) {
@@ -656,6 +721,35 @@ async function route(
       p["stock"] += cantidad;
       return [200, p];
     }
+  }
+
+  // Proveedores y compras
+  if (path === "/proveedores") {
+    manager(user!);
+    if (method === "GET") return [200, mine(db.proveedores).sort(byName)];
+    if (method === "POST") {
+      const s = { id: nextId(db), colmado_id: user!["colmado_id"], ...validSupplier(body ?? {}) };
+      db.proveedores.push(s);
+      return [201, s];
+    }
+  }
+  if (seg[0] === "proveedores" && seg[1] && method === "PUT") {
+    manager(user!);
+    const s = owned(db, "proveedores", Number(seg[1]), user!);
+    Object.assign(s, validSupplier(body ?? {}));
+    return [200, s];
+  }
+  if (path === "/compras") {
+    if (method === "GET") {
+      manager(user!);
+      const id = Number(params.get("id_proveedor"));
+      return [200, pageOf(mine(db.compras).filter((c) => !id || c["id_proveedor"] === id).sort(byIdDesc), params)];
+    }
+    if (method === "POST") return [201, registerPurchase(db, user!, body ?? {})];
+  }
+  if (seg[0] === "compras" && seg[1] && method === "GET") {
+    manager(user!);
+    return [200, owned(db, "compras", Number(seg[1]), user!)];
   }
 
   // Clientes
@@ -1047,6 +1141,8 @@ async function seed(): Promise<Db> {
     abonos: [],
     turnos: [],
     movimientos_caja: [],
+    proveedores: [],
+    compras: [],
   };
   const store: Row = {
     id: nextId(db),
@@ -1191,6 +1287,28 @@ async function seed(): Promise<Db> {
   const debtOf = (name: string) => db.deudas.filter((d) => d["id_cliente"] === cid(name));
   registerPayment(db, owner, debtOf("José Núñez")[0]["id"], { referencia: crypto.randomUUID(), monto: debtOf("José Núñez")[0]["monto_total"] }, at(1, 12), false);
   registerPayment(db, owner, debtOf("Doña Marta Rodríguez")[0]["id"], { referencia: crypto.randomUUID(), monto: 500 }, at(0, 10), false);
+  // Dos proveedores y una compra de la semana pasada.
+  const supplierOf = (nombre: string, telefono: string) => {
+    const s = { id: nextId(db), colmado_id: store["id"], nombre, telefono, rnc: null, activo: true };
+    db.proveedores.push(s);
+    return s;
+  };
+  const duarte = supplierOf("Distribuidora Duarte", "809-555-0141");
+  supplierOf("Embotelladora del Cibao", "809-555-0177");
+  registerPurchase(
+    db,
+    owner,
+    {
+      referencia: crypto.randomUUID(),
+      id_proveedor: duarte["id"],
+      factura: "B0100000457",
+      detalles: [
+        { id_producto: pid("Café molido 1 lb"), cantidad: 12, costo_unitario: db.productos.find((p) => p["id"] === pid("Café molido 1 lb"))!["precio_compra"] },
+        { id_producto: pid("Leche evaporada"), cantidad: 24, costo_unitario: db.productos.find((p) => p["id"] === pid("Leche evaporada"))!["precio_compra"] },
+      ],
+    },
+    at(6, 9),
+  );
   // La demo empieza con la caja abierta para poder vender enseguida.
   db.turnos.push({
     id: nextId(db),

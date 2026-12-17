@@ -82,6 +82,39 @@ class Customer(Input):
         return value or None
 
 
+class Supplier(Input):
+    nombre: Name
+    telefono: str | None = Field(default=None, pattern=r"^\+?[\d\s()-]{7,20}$")
+    rnc: str | None = None
+    activo: bool = True
+
+    _rnc = field_validator("rnc", mode="before")(tax_id)
+
+    @field_validator("telefono", mode="before")
+    @classmethod
+    def blank_phone(cls, value):
+        return value or None
+
+
+class PurchaseItem(Input):
+    id_producto: int = Field(gt=0)
+    cantidad: int = Field(gt=0, le=1000000)
+    costo_unitario: Money
+
+
+class Purchase(Input):
+    referencia: UUID
+    id_proveedor: int = Field(gt=0)
+    factura: str | None = Field(default=None, max_length=60)
+    nota: str | None = Field(default=None, max_length=300)
+    detalles: list[PurchaseItem] = Field(min_length=1, max_length=200)
+
+    @field_validator("factura", "nota")
+    @classmethod
+    def blank_is_none(cls, value):
+        return value or None
+
+
 class Item(Input):
     id_producto: int = Field(gt=0)
     cantidad: int = Field(gt=0, le=1000000)

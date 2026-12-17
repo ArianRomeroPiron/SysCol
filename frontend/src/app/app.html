@@ -403,6 +403,11 @@
                 <path [attr.d]="icons['alert']" /></svg
               >}{{p['stock']}} disponibles {{!p['activo']?' · Inactivo':''}}
             </p>
+            @if(tab()==='inventario'&&isManager()){<p class="gain" [class.short]="gain(p)<=0">
+              @if(gain(p)>0){Ganas {{money(gain(p))}} por unidad ({{gainPct(p)}} %)}
+              @else{Pierdes {{money(-gain(p))}} por unidad: revisa el precio}
+              · costo {{money(p['precio_compra'])}}
+            </p>}
             @if(tab()==='ventas'){<button
               class="add"
               (click)="add(p)"
@@ -1347,6 +1352,215 @@
         <button type="button" (click)="helpQuery=''">Ver toda la ayuda</button>
       </div>
       }
+      } @if(tab()==='compras'){
+      <section class="panel">
+        <h2>Registrar una compra</h2>
+        @if(!suppliers().length){<p class="muted">
+          Primero agrega un proveedor abajo.
+        </p>} @else {
+        <form class="fields" (ngSubmit)="savePurchase()">
+          <label
+            >Proveedor<select
+              name="buyproveedor"
+              [(ngModel)]="buySupplier"
+              required
+            >
+              <option [ngValue]="null">Selecciona</option>
+              @for(s of suppliers();track s['id']){ @if(s['activo']){
+              <option [ngValue]="s['id']">{{s['nombre']}}</option>
+              } }
+            </select></label
+          ><label
+            >Factura (opcional)<input
+              name="buyfactura"
+              maxlength="60"
+              [(ngModel)]="buyInvoice"
+              placeholder="Ej.: B0100000123"
+          /></label>
+          <div class="buysearch">
+            <label
+              >Buscar producto<input
+                name="buybuscar"
+                [(ngModel)]="buySearch"
+                placeholder="Nombre o código de barras"
+                (keydown.enter)="$event.preventDefault();findBuy()" /></label
+            ><button type="button" [disabled]="busy()" (click)="findBuy()">
+              Buscar
+            </button>
+          </div>
+          @if(buyResults().length){
+          <ul class="ledger buyresults">
+            @for(p of buyResults();track p['id']){
+            <li>
+              <span class="ledgermain"
+                ><strong>{{p['nombre']}}</strong
+                ><span
+                  >{{p['stock']}} disponibles · costo
+                  {{money(p['precio_compra'])}}</span
+                ></span
+              ><button
+                type="button"
+                class="subtle"
+                [disabled]="!p['activo']"
+                (click)="addBuy(p)"
+              >
+                Agregar a la compra
+              </button>
+            </li>
+            }
+          </ul>
+          } @if(buyLines().length){
+          <table class="buylines">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th class="num">Cantidad</th>
+                <th class="num">Costo por unidad</th>
+                <th>Ganancia estimada</th>
+                <th aria-label="Quitar"></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for(x of buyLines();track x['id_producto']; let i=$index){
+              <tr>
+                <td data-label="Producto">
+                  {{x['nombre']}}<small class="linenote"
+                    >Precio de venta {{money(x['precio_venta'])}}</small
+                  >
+                </td>
+                <td data-label="Cantidad" class="num">
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    [name]="'buycant'+x['id_producto']"
+                    [attr.aria-label]="'Cantidad de '+x['nombre']"
+                    [(ngModel)]="x['cantidad']"
+                  />
+                </td>
+                <td data-label="Costo por unidad" class="num">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    [name]="'buycosto'+x['id_producto']"
+                    [attr.aria-label]="'Costo de '+x['nombre']"
+                    [(ngModel)]="x['costo_unitario']"
+                  />
+                </td>
+                <td data-label="Ganancia estimada" [class.short]="lineGain(x)<=0">
+                  {{money(lineGain(x))}} c/u@if(lineGain(x)<=0){<small
+                    class="linenote"
+                    >Revisa el precio de venta</small
+                  >}
+                </td>
+                <td>
+                  <button type="button" class="subtle" (click)="removeBuy(i)">
+                    Quitar
+                  </button>
+                </td>
+              </tr>
+              }
+            </tbody>
+          </table>
+          }
+          <label
+            >Nota (opcional)<input
+              name="buynota"
+              maxlength="300"
+              [(ngModel)]="buyNote"
+          /></label>
+          <div class="formactions">
+            <button
+              class="primary"
+              [disabled]="busy()||!buyLines().length||!buySupplier"
+            >
+              Registrar compra · {{money(buyTotal())}}
+            </button>
+          </div>
+        </form>
+        <p class="muted">
+          Suma las unidades y guarda este costo como el del producto. El precio de
+          venta no cambia: edítalo en Inventario si hace falta.
+        </p>
+        }
+      </section>
+      <section class="panel">
+        <h2>Compras recientes</h2>
+        <ul class="ledger">
+          @for(c of purchases();track c['id']){
+          <li>
+            <span class="ledgermain"
+              ><strong
+                >#{{c['id']}} · {{c['proveedor']}} ·
+                {{money(c['total'])}}</strong
+              ><span
+                >{{c['fecha']|date:'short':'-0400'}} · {{c['usuario']}}@if(c['factura']){
+                · factura {{c['factura']}}} ·
+                @for(d of c['detalles'];track d.id; let last=$last){{{d.cantidad}}
+                {{d.nombre}} a {{money(d.costo_unitario)}}{{last?'':', '}}}</span
+              ></span
+            >
+          </li>
+          } @empty {
+          <li class="muted">Todavía no hay compras registradas.</li>
+          }
+        </ul>
+      </section>
+      <section class="panel">
+        <h2>{{supplier['id']?'Editar proveedor':'Proveedores'}}</h2>
+        <form class="fields" (ngSubmit)="saveSupplier()">
+          <label
+            >Nombre<input
+              name="provnombre"
+              maxlength="160"
+              required
+              [(ngModel)]="supplier['nombre']"
+              placeholder="Ej.: Distribuidora Duarte" /></label
+          ><label
+            >Teléfono (opcional)<input
+              name="provtelefono"
+              maxlength="20"
+              [(ngModel)]="supplier['telefono']" /></label
+          ><label
+            >RNC (opcional)<input
+              name="provrnc"
+              maxlength="13"
+              [(ngModel)]="supplier['rnc']"
+          /></label>
+          <div class="formactions">
+            <button class="primary" [disabled]="busy()">
+              {{supplier['id']?'Guardar cambios':'Agregar proveedor'}}
+            </button>
+            @if(supplier['id']){<button
+              type="button"
+              (click)="supplier={nombre:'',telefono:'',rnc:''}"
+            >
+              Cancelar
+            </button>}
+          </div>
+        </form>
+        <ul class="ledger">
+          @for(s of suppliers();track s['id']){
+          <li>
+            <span class="ledgermain"
+              ><strong>{{s['nombre']}}{{s['activo']?'':' · Desactivado'}}</strong
+              ><span
+                >{{s['telefono']||'Sin teléfono'}}@if(s['rnc']){ · RNC
+                {{s['rnc']}}}</span
+              ></span
+            ><span class="rowactions"
+              ><button class="subtle" (click)="editSupplier(s)">Editar</button
+              ><button class="subtle" [disabled]="busy()" (click)="toggleSupplier(s)">
+                {{s['activo']?'Desactivar':'Activar'}}
+              </button></span
+            >
+          </li>
+          }
+        </ul>
+      </section>
       } @if(tab()==='caja'){ @if(shift();as s){
       <section class="panel">
         <h2>Caja abierta</h2>

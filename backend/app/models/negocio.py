@@ -10,6 +10,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    true,
 )
 from sqlalchemy.orm import relationship
 
@@ -64,6 +65,42 @@ class Movimiento(Base):
     cantidad = Column(Integer, nullable=False)
     motivo = Column(String(200), nullable=False)
     fecha = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class Proveedor(Base):
+    __tablename__ = "proveedores"
+    id = Column(Integer, primary_key=True)
+    colmado_id = Column(Integer, ForeignKey("colmados.id"), nullable=False, index=True)
+    nombre = Column(String(160), nullable=False)
+    telefono = Column(String(20), nullable=True)
+    rnc = Column(String(11), nullable=True)
+    activo = Column(Boolean, nullable=False, default=True, server_default=true())
+
+
+class Compra(Base):
+    __tablename__ = "compras"
+    __table_args__ = (UniqueConstraint("colmado_id", "referencia"),)
+    id = Column(Integer, primary_key=True)
+    colmado_id = Column(Integer, ForeignKey("colmados.id"), nullable=False, index=True)
+    id_proveedor = Column(Integer, ForeignKey("proveedores.id"), nullable=False, index=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    referencia = Column(String(80), nullable=False)
+    factura = Column(String(60), nullable=True)
+    nota = Column(String(300), nullable=True)
+    fecha = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    total = Column(Numeric(14, 2), nullable=False)
+    detalles = relationship("DetalleCompra", lazy="selectin", order_by="DetalleCompra.id")
+
+
+class DetalleCompra(Base):
+    __tablename__ = "detalle_compra"
+    id = Column(Integer, primary_key=True)
+    id_compra = Column(Integer, ForeignKey("compras.id"), nullable=False, index=True)
+    id_producto = Column(Integer, ForeignKey("productos.id"), nullable=False)
+    nombre = Column(String(160), nullable=False)
+    cantidad = Column(Integer, nullable=False)
+    costo_unitario = Column(Numeric(14, 2), nullable=False)
+    subtotal = Column(Numeric(14, 2), nullable=False)
 
 
 class Cliente(Base):
