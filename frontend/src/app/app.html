@@ -782,7 +782,7 @@
                   >{{c['nombre']}}</span
                 >@if(c['rnc']){<small class="taxid">RNC {{c['rnc']}}</small>}
               </td>
-              <td data-label="Teléfono" class="muted">{{c['telefono']}}</td>
+              <td data-label="Teléfono" class="muted">{{c['anonimizado']?'—':c['telefono']}}</td>
               <td data-label="Límite" class="num">
                 {{money(c['limite_credito'])}}
               </td>
@@ -824,7 +824,7 @@
                     <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                       <path [attr.d]="icons['chat']" /></svg
                     >WhatsApp
-                  </button>}
+                  </button>}@else{<span class="muted">Datos borrados</span>}
                 </div>
               </td>
             </tr>

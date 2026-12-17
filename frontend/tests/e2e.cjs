@@ -76,6 +76,7 @@ const assert = require("node:assert/strict");
   await luis.getByRole("button", { name: "Anonimizar", exact: true }).click();
   await page.getByText("Cliente anonimizado.", { exact: true }).waitFor();
   await page.getByRole("cell", { name: /Cliente anonimizado #\d+/ }).waitFor();
+  await page.getByRole("row", { name: /Cliente anonimizado #\d+/ }).getByText("Datos borrados").waitFor();
   assert.equal(await page.getByText("Luis Gómez").count(), 0);
   assert.equal(await page.getByText("+18095559876").count(), 0);
   await page
