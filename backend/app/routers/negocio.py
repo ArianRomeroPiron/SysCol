@@ -256,10 +256,33 @@ def edit_customer(
 ):
     manager(user)
     obj = owned(db, Cliente, id, user, lock=True)
+    if obj.anonimizado:
+        raise HTTPException(409, "El cliente fue anonimizado y no se puede editar")
     if data.limite_credito < obj.saldo:
         raise HTTPException(409, "El límite no puede ser menor que la deuda actual")
     for key, value in data.model_dump().items():
         setattr(obj, key, value)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+@router.post("/clientes/{id}/anonimizar")
+def anonymize_customer(id: int, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Borra los datos personales del cliente sin tocar sus ventas, fiao ni abonos. No se puede deshacer."""
+    manager(user)
+    obj = owned(db, Cliente, id, user, lock=True)
+    if obj.anonimizado:
+        return obj
+    if obj.saldo > 0:
+        raise HTTPException(409, "El cliente debe fiao: cobra o salda la deuda antes de anonimizarlo")
+    obj.nombre = f"Cliente anonimizado #{obj.id}"
+    obj.telefono = ""
+    obj.rnc = None
+    obj.razon_social = None
+    obj.consentimiento_whatsapp = False
+    obj.limite_credito = Decimal(0)
+    obj.anonimizado = datetime.now(UTC)
     db.commit()
     db.refresh(obj)
     return obj
@@ -299,6 +322,8 @@ def create_sale(data, user, db):
     client = owned(db, Cliente, data.id_cliente, user, lock=True) if data.id_cliente else None
     if data.metodo_pago == "fiao" and not client:
         raise HTTPException(422, "El fiao requiere un cliente")
+    if client and client.anonimizado:
+        raise HTTPException(409, "El cliente fue anonimizado: vende sin cliente")
     details = []
     total = Decimal(0)
     tax = Decimal(0)
@@ -358,6 +383,8 @@ def create_sale(data, user, db):
         metodo_pago=data.metodo_pago,
         detalles=details,
         turno_id=shift.id,
+        rnc_cliente=client.rnc if client else None,
+        razon_social_cliente=client.razon_social if client else None,
     )
     db.add(obj)
     db.flush()
@@ -435,8 +462,8 @@ def export_sales(
             writer.writerow(
                 [
                     sale.id, local.strftime("%Y-%m-%d"), local.strftime("%H:%M"), sale.metodo_pago,
-                    client.nombre if client else "", (client.rnc or "") if client else "",
-                    (client.razon_social or "") if client else "", d.nombre, sign * d.cantidad,
+                    client.nombre if client else "", sale.rnc_cliente or "",
+                    sale.razon_social_cliente or "", d.nombre, sign * d.cantidad,
                     f"{unit:.2f}", "" if d.tasa_itbis is None else d.tasa_itbis,
                     f"{sign * (d.subtotal - itbis):.2f}", f"{sign * itbis:.2f}", f"{sign * d.subtotal:.2f}",
                     tipo, motivo,
@@ -612,10 +639,12 @@ def exchange(id: int, data: Exchange, user: Usuario = Depends(get_current_user),
         db,
     )
     original = owned(db, Venta, id, user)
+    client = db.get(Cliente, original.id_cliente) if original.id_cliente else None
     new = create_sale(
         Sale(
             referencia=data.referencia,
-            id_cliente=original.id_cliente,
+            # Lo que se lleve un cliente anonimizado queda como venta sin cliente.
+            id_cliente=None if client is None or client.anonimizado else client.id,
             metodo_pago=data.metodo_pago,
             detalles=data.llevar,
         ),
@@ -828,8 +857,7 @@ def fiscal_summary(user: Usuario = Depends(get_current_user), db: Session = Depe
     )
     with_rnc = db.scalar(
         select(func.count(Venta.id))
-        .join(Cliente, Cliente.id == Venta.id_cliente)
-        .where(*mine, Venta.fecha >= start, Venta.fecha < end, Cliente.rnc.is_not(None))
+        .where(*mine, Venta.fecha >= start, Venta.fecha < end, Venta.rnc_cliente.is_not(None))
     )
     return {
         "ventas_30_dias": last_30,

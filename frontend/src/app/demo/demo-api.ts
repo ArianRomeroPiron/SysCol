@@ -183,6 +183,13 @@ function validProduct(data: Row) {
   };
 }
 
+/** Datos fiscales guardados en la venta; las ventas de demos anteriores los toman del cliente. */
+function fiscal(db: Db, v: Row): { rnc: string | null; razon_social: string | null } {
+  if ("rnc_cliente" in v) return { rnc: v["rnc_cliente"], razon_social: v["razon_social_cliente"] };
+  const c = db.clientes.find((c) => c["id"] === v["id_cliente"]);
+  return { rnc: c?.["rnc"] ?? null, razon_social: c?.["razon_social"] ?? null };
+}
+
 function validCustomer(data: Row) {
   const nombre = String(data["nombre"] ?? "").trim();
   if (!nombre || nombre.length > 160) fail(422, "Revisa el nombre del cliente.");
@@ -227,6 +234,7 @@ function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOStri
     ? owned(db, "clientes", data["id_cliente"], user)
     : null;
   if (metodo === "fiao" && !client) fail(422, "El fiao requiere un cliente");
+  if (client?.["anonimizado"]) fail(409, "El cliente fue anonimizado: vende sin cliente");
 
   // Validar todo antes de modificar nada (como una transacción).
   let total = 0;
@@ -253,6 +261,9 @@ function registerSale(db: Db, user: Row, data: Row, fecha = new Date().toISOStri
     colmado_id: user["colmado_id"],
     usuario_id: user["id"],
     id_cliente: client ? client["id"] : null,
+    // Copia fiscal: se conserva aunque el cliente se anonimice.
+    rnc_cliente: client?.["rnc"] ?? null,
+    razon_social_cliente: client?.["razon_social"] ?? null,
     referencia: ref,
     fecha,
     metodo_pago: metodo,
@@ -668,7 +679,13 @@ async function route(
       return [200, pageOf(rows.sort(byName), params)];
     }
     if (method === "POST") {
-      const c = { id: nextId(db), colmado_id: user!["colmado_id"], saldo: 0, ...validCustomer(body ?? {}) };
+      const c = {
+        id: nextId(db),
+        colmado_id: user!["colmado_id"],
+        saldo: 0,
+        anonimizado: null,
+        ...validCustomer(body ?? {}),
+      };
       db.clientes.push(c);
       return [201, c];
     }
@@ -676,10 +693,29 @@ async function route(
   if (seg[0] === "clientes" && seg[1] && method === "PUT") {
     manager(user!);
     const c = owned(db, "clientes", Number(seg[1]), user!);
+    if (c["anonimizado"]) fail(409, "El cliente fue anonimizado y no se puede editar");
     const data = validCustomer(body ?? {});
     if (cents(data.limite_credito) < cents(c["saldo"]))
       fail(409, "El límite no puede ser menor que la deuda actual");
     Object.assign(c, data);
+    return [200, c];
+  }
+  if (seg[0] === "clientes" && seg[1] && seg[2] === "anonimizar" && method === "POST") {
+    // Borra los datos personales; ventas, deudas y abonos siguen apuntando al mismo id.
+    manager(user!);
+    const c = owned(db, "clientes", Number(seg[1]), user!);
+    if (c["anonimizado"]) return [200, c];
+    if (cents(c["saldo"]) > 0)
+      fail(409, "El cliente debe fiao: cobra o salda la deuda antes de anonimizarlo");
+    Object.assign(c, {
+      nombre: "Cliente anonimizado #" + c["id"],
+      telefono: "",
+      rnc: null,
+      razon_social: null,
+      consentimiento_whatsapp: false,
+      limite_credito: money(0),
+      anonimizado: new Date().toISOString(),
+    });
     return [200, c];
   }
 
@@ -692,12 +728,13 @@ async function route(
     // La demo guarda solo si toda la petición termina bien, así que el cambio es todo o nada.
     const data = body ?? {};
     const original = owned(db, "ventas", Number(seg[1]), user!);
+    const buyer = db.clientes.find((c) => c["id"] === original["id_cliente"]);
     const back = registerRefund(db, user!, Number(seg[1]), { ...data, detalles: data.devolver }, "cambio");
     const venta =
       db.ventas.find((v) => v["id"] === back["id_venta_nueva"]) ??
       registerSale(db, user!, {
         referencia: "cambio-" + data.referencia,
-        id_cliente: original["id_cliente"],
+        id_cliente: buyer && !buyer["anonimizado"] ? buyer["id"] : null,
         metodo_pago: data.metodo_pago,
         detalles: data.llevar,
       });
@@ -910,10 +947,7 @@ async function route(
           byRate.set(rate, row);
         }
     const rows = [...byRate.entries()].filter(([, r]) => r.total || r.itbis).sort((a, b) => b[0] - a[0]);
-    const withRnc = last30.filter((v) => {
-      const c = db.clientes.find((c) => c["id"] === v["id_cliente"]);
-      return !!c?.["rnc"];
-    }).length;
+    const withRnc = last30.filter((v) => !!fiscal(db, v).rnc).length;
     return [
       200,
       {
@@ -965,7 +999,7 @@ async function route(
         lines.push(
           [
             v["id"], drDate(v["fecha"]), hora, v["metodo_pago"], c?.["nombre"] ?? "",
-            c?.["rnc"] ?? "", c?.["razon_social"] ?? "", d.nombre, d.cantidad,
+            fiscal(db, v).rnc ?? "", fiscal(db, v).razon_social ?? "", d.nombre, d.cantidad,
             Number(d.precio_venta).toFixed(2), d.tasa_itbis ?? "",
             money(cents(d.subtotal) - itbis).toFixed(2), money(itbis).toFixed(2),
             Number(d.subtotal).toFixed(2),

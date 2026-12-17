@@ -64,6 +64,20 @@ const assert = require("node:assert/strict");
     .getByRole("button", { name: "Guardar cliente", exact: true })
     .click();
   await page.getByRole("cell", { name: "Ana Pérez", exact: true }).waitFor();
+  // Un cliente que pide borrar sus datos: se anonimiza tras confirmar y ya no se ve su nombre.
+  await page.locator("[name=nombre]").fill("Luis Gómez");
+  await page.locator("[name=telefono]").fill("+18095559876");
+  await page
+    .getByRole("button", { name: "Guardar cliente", exact: true })
+    .click();
+  const luis = page.getByRole("row", { name: /Luis Gómez/ });
+  await luis.waitFor();
+  page.once("dialog", (d) => d.accept());
+  await luis.getByRole("button", { name: "Anonimizar", exact: true }).click();
+  await page.getByText("Cliente anonimizado.", { exact: true }).waitFor();
+  await page.getByRole("cell", { name: /Cliente anonimizado #\d+/ }).waitFor();
+  assert.equal(await page.getByText("Luis Gómez").count(), 0);
+  assert.equal(await page.getByText("+18095559876").count(), 0);
   await page
     .getByRole("button", { name: "Punto de venta", exact: true })
     .click();

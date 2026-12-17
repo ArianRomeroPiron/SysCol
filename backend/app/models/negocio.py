@@ -78,6 +78,8 @@ class Cliente(Base):
     # RNC (9 dígitos) o cédula (11) para facturas con crédito fiscal.
     rnc = Column(String(11), nullable=True)
     razon_social = Column(String(160), nullable=True)
+    # Cuándo se borraron sus datos personales a pedido del cliente; nulo si no.
+    anonimizado = Column(DateTime(timezone=True), nullable=True)
     __table_args__ = (CheckConstraint("saldo >= 0 AND limite_credito >= 0"),)
 
 
@@ -97,6 +99,9 @@ class Venta(Base):
     anulada = Column(Boolean, nullable=False, server_default=false(), default=False)
     # Nulo en ventas anteriores a la caja por turnos.
     turno_id = Column(Integer, ForeignKey("turnos.id"), nullable=True, index=True)
+    # Copia de los datos fiscales del cliente al vender: se conservan aunque se anonimice.
+    rnc_cliente = Column(String(11), nullable=True)
+    razon_social_cliente = Column(String(160), nullable=True)
     detalles = relationship("DetalleVenta", cascade="all, delete-orphan", lazy="selectin")
     devoluciones = relationship(
         "Devolucion", lazy="selectin", order_by="Devolucion.id", foreign_keys="Devolucion.id_venta"
